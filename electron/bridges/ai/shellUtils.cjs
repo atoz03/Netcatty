@@ -9,6 +9,9 @@
 const { execFile, execFileSync } = require("node:child_process");
 const { existsSync, readFileSync, statSync } = require("node:fs");
 const path = require("node:path");
+const {
+  extractTerminalPromptHostname,
+} = require("../../../domain/terminalPromptSecurity.shared.cjs");
 
 // ── ANSI / URL regexes ──
 
@@ -74,6 +77,10 @@ const POSIX_PROMPT_PATTERN = /^(?:[^\s@]+@[^\s:]+(?::[^\n\r]*)?|\[[^\s@\]]+@[^\s
 // Require HH:MM:SS so loose `[word]$` output cannot count as idle.
 const BRACKET_TIME_POSIX_PROMPT_PATTERN = /^\[[^\s@\]]+\s+\d{2}:\d{2}:\d{2}(?:\s+[^\n\r\]]+)?\][#$]$/;
 
+// Home Assistant / bash `[\h \W]$` or `[\u \W]$` prompts (#4527).
+// Require a path field, not a time field, to keep loose `[word]$` rejected as in #4276.
+const BRACKET_PATH_POSIX_PROMPT_PATTERN = /^\[[^\s@\]]+\s+[^\n\r\]]+\][#$]$/;
+
 // Space-separated bash PS1 `\u@\h \w $ ` renders as `user@host ~ $`.
 // macOS ships zsh with `%n@%m %1~ %#`, which renders as
 // `user@host ~ %` / `user@host My Project %`; privileged shells end in `#`.
@@ -105,6 +112,36 @@ const OH_MY_ZSH_YS_HOST_LINE_PATTERN = /^#\s+[^\s@]+\s+@\s+[^\s]+(?:\s+[^\n\r]+)
 // within the path so partially entered commands do not count as idle prompts.
 const ALPINE_PROMPT_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*:(?:~(?:\/[^#$\n\r]*)?|\/[^#$\n\r]*)[#$]$/;
 
+// macOS / bash root prompt after `sudo -i`: PS1 `\h:\W \u\$` renders as
+// `host:dir user#` (e.g. `ChrisdeMacBook-Air:~ root#`, `host:/var/root root#`).
+// It has NO `@`, so POSIX / ZSH / PAREN (all `user@host`-shaped) miss it, and
+// ALPINE only covers `host:~#` with NO ` user` segment. Pure-shape only:
+// `host:` + path + whitespace + username + trailing `[#$]`, no `@`; the path
+// segment excludes whitespace (incl. CR/LF), `:`, `#`, `$` so partially typed
+// commands cannot match. See issue #4195.
+// The path segment ALSO excludes `\` and `>` (Windows path / cmd prompt
+// markers). Without this, a cmd.exe line with pending input such as
+// `C:\Users\alice>echo hello#` or `C:\> dir#` is misread as host `C` + `:` +
+// path `\Users\alice>echo` / `\>`, then ` hello` / ` dir` as the username and
+// the trailing `#` as the prompt marker — opening the readiness gate on a
+// prompt that still has unfinished input. That is exactly the #4048 objection
+// (treating prompt-with-input as idle-ready risks typing into unfinished
+// input), so drive-letter / `>` forms are rejected outright. The username
+// whitelist `[A-Za-z0-9_.-]+` already cannot contain `\`, `>` or `:`.
+// `PS C:\>` stays owned by POWERSHELL_PROMPT_PATTERN (checked before this
+// whitelist) and `C:\>` by CMD_PROMPT_PATTERN; no collision.
+// Deliberately NO shellKind gate: `sudo -i` does not refresh shellKind tracking
+// (`detectShellKind` runs at connect time in terminalBridge.cjs; `_loginShellKind`
+// comes from sessionShellKind.cjs), so the live root sh/bash is still tracked as
+// `zsh`. A `shellKind ∈ {posix, bash}` gate would reject exactly this session;
+// every whitelist entry here is pure-shape for the same reason, and a shellKind
+// gate cannot be the sole fix for this bug for the same staleness reason.
+// Residual false-ready risk: any program printing `host:dir user#` as its last
+// line could be mistaken for an idle prompt. That is the same risk class shared
+// by every whitelist pattern (POSIX / ZSH / ALPINE / ...); this adds no new
+// mitigation and does not change existing recognition semantics.
+const MACOS_ROOT_PROMPT_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*:(?:~|\/|[^\s:#$>\\]+)\s+[A-Za-z0-9_.-]+[#$]$/;
+
 // Powerlevel10k / similar Unicode prompt-ending ❯ (U+276F). Common idle forms:
 // `~ ❯`, `~/path ❯`, `/tmp ❯`, short-dir `proj ❯`, optional `user@host `
 // prefix (`alice@host ~ ❯`). Require a non-empty prefix and whitespace before
@@ -113,6 +150,9 @@ const ALPINE_PROMPT_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*:(?:~(?:\/[^#$\n\r]*)
 // (same rationale as bare `$`/`#`). Do not attempt two-line bare-❯ here.
 const POWERLEVEL10K_PROMPT_PATTERN =
   /^(?:[^\s@]+@[^\s:]+\s+)?[^\s❯][^❯\r\n]*\s+❯$/;
+
+const POWERLINE_PROMPT_PATTERN =
+  /^\s*(?:[\uE0B0-\uE0B7]\s*)?(?:[^\s@\uE0B0-\uE0B7]+@[^\s:\uE0B0-\uE0B7]+|[~/])[^\r\n]*[\uE0B0-\uE0B7]$/;
 
 // Oh My Zsh default theme (robbyrussell): leading ➜ (U+279C) then cwd (%c),
 // optionally ` git:(branch)` and a dirty/clean marker. Idle forms look like
@@ -133,20 +173,30 @@ function isDefaultCmdPromptLine(line) {
   return CMD_PROMPT_PATTERN.test(String(line || "").replace(/\s+$/, ""));
 }
 
+function stripLeadingDecorativeToken(line) {
+  // Optional short decorative token, stripped only for recognition (#4354).
+  return line.replace(/^\s*[^\s\w\p{L}\p{N}@:#$\\\/>\[\]().]{1,4}\s+/u, "");
+}
+
 function isDefaultPosixPromptLine(line) {
   const normalized = String(line || "").replace(/\s+$/, "");
   // Optional virtualenv / conda / BT-panel style env name prefix: "(name) "
   // before the shell prompt. Recognition only; callers still return the full
   // prompt line so suffix matching sees the visible prefix (#3947).
   const withoutEnvPrefix = normalized.replace(/^\([^()\n\r]+\)\s+/, "");
-  return (
-    POSIX_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    BRACKET_TIME_POSIX_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    PAREN_POSIX_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    ALPINE_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    ZSH_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    POWERLEVEL10K_PROMPT_PATTERN.test(withoutEnvPrefix) ||
-    OH_MY_ZSH_ROBBYRUSSELL_PROMPT_PATTERN.test(withoutEnvPrefix)
+  return [withoutEnvPrefix, stripLeadingDecorativeToken(withoutEnvPrefix)].some(
+    (prompt) => (
+      POSIX_PROMPT_PATTERN.test(prompt) ||
+      BRACKET_TIME_POSIX_PROMPT_PATTERN.test(prompt) ||
+      BRACKET_PATH_POSIX_PROMPT_PATTERN.test(prompt) ||
+      PAREN_POSIX_PROMPT_PATTERN.test(prompt) ||
+      ALPINE_PROMPT_PATTERN.test(prompt) ||
+      MACOS_ROOT_PROMPT_PATTERN.test(prompt) ||
+      ZSH_PROMPT_PATTERN.test(prompt) ||
+      POWERLEVEL10K_PROMPT_PATTERN.test(prompt) ||
+      POWERLINE_PROMPT_PATTERN.test(prompt) ||
+      OH_MY_ZSH_ROBBYRUSSELL_PROMPT_PATTERN.test(prompt)
+    ),
   );
 }
 
@@ -156,22 +206,30 @@ function extractTrailingIdlePrompt(output) {
   // want only the redrawn line to be considered, not the concatenation
   // of every overwritten frame.
   const normalized = stripAnsi(output).replace(/\r/g, "\n");
-  if (!normalized || normalized.endsWith("\n")) return "";
+  if (!normalized) return "";
+  // A shell may paint its PS1 with a newline suffix. Only the two-line
+  // host-plus-bare-marker branch below accepts that shape; single-line prompt
+  // text followed by output must remain unready.
+  const trailingLineBreaks = normalized.match(/\n+$/)?.[0] || "";
+  const promptOutput = trailingLineBreaks
+    ? normalized.slice(0, -trailingLineBreaks.length)
+    : normalized;
+  if (!promptOutput) return "";
 
-  const lines = normalized.split("\n");
+  const lines = promptOutput.split("\n");
   const lastLine = lines.pop() || "";
   const rightTrimmed = lastLine.replace(/\s+$/, "");
   if (!rightTrimmed) return "";
 
-  if (isDefaultPowerShellPromptLine(rightTrimmed)) {
+  if (!trailingLineBreaks && isDefaultPowerShellPromptLine(rightTrimmed)) {
     return lastLine;
   }
 
-  if (isDefaultPosixPromptLine(rightTrimmed)) {
+  if (!trailingLineBreaks && isDefaultPosixPromptLine(rightTrimmed)) {
     return lastLine;
   }
 
-  if (isDefaultCmdPromptLine(rightTrimmed)) {
+  if (!trailingLineBreaks && isDefaultCmdPromptLine(rightTrimmed)) {
     return lastLine;
   }
 
@@ -186,8 +244,15 @@ function extractTrailingIdlePrompt(output) {
   // host line (classic `user@host[:path]` or Oh My Zsh `ys`).
   if (rightTrimmed === "$" || rightTrimmed === "#") {
     let hostIndex = lines.length - 1;
-    while (hostIndex >= 0 && lines[hostIndex].replace(/\s+$/, "") === "") {
-      hostIndex -= 1;
+    while (hostIndex >= 0) {
+      const candidate = lines[hostIndex].replace(/\s+$/, "");
+      // Some Prompts redraw the same bare marker multiple times with CR + EL.
+      // Those intermediate marker lines are still part of the idle prompt.
+      if (candidate === "" || candidate === rightTrimmed) {
+        hostIndex -= 1;
+      } else {
+        break;
+      }
     }
     const previousLine = hostIndex >= 0 ? lines[hostIndex] : "";
     const previousRightTrimmed = previousLine.replace(/\s+$/, "");
@@ -197,8 +262,9 @@ function extractTrailingIdlePrompt(output) {
     if (
       POSIX_PROMPT_HOST_LINE_PATTERN.test(previousHostLine)
       || OH_MY_ZSH_YS_HOST_LINE_PATTERN.test(previousHostLine)
+      || extractTerminalPromptHostname(`${previousRightTrimmed}\n${rightTrimmed}`)
     ) {
-      return `${lines.slice(hostIndex).join("\n")}\n${lastLine}`;
+      return `${lines.slice(hostIndex).join("\n")}\n${lastLine}${trailingLineBreaks}`;
     }
   }
 
@@ -280,8 +346,25 @@ function matchesOsc133EmptyPrompt(session, view) {
     && cursor.line === session._osc133PromptLine;
 }
 
+let nextSessionReadinessGeneration = 1;
+
+function getSessionReadinessGeneration(session) {
+  if (!session || typeof session !== "object") return 0;
+  if (typeof session._readinessGeneration !== "number") {
+    session._readinessGeneration = nextSessionReadinessGeneration++;
+  }
+  return session._readinessGeneration;
+}
+
+function bumpSessionReadinessGeneration(session) {
+  if (!session || typeof session !== "object") return 0;
+  session._readinessGeneration = nextSessionReadinessGeneration++;
+  return session._readinessGeneration;
+}
+
 function trackSessionIdlePrompt(session, chunk) {
   if (!session || typeof chunk !== "string" || !chunk) return "";
+  bumpSessionReadinessGeneration(session);
 
   const previousTail = session._promptTrackTail || "";
   const combined = `${previousTail}${chunk}`;
@@ -1379,6 +1462,8 @@ module.exports = {
   isDefaultCmdPromptLine,
   isDefaultPosixPromptLine,
   trackSessionIdlePrompt,
+  getSessionReadinessGeneration,
+  bumpSessionReadinessGeneration,
   looksLikeIdleAutoLogout,
   isLocalhostHostname,
   extractFirstNonLocalhostUrl,

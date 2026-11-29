@@ -130,6 +130,12 @@ export function mergeImportedSessions(current: AISession[], imported: AISession[
 }
 
 /**
+ * A mirror payload, or a lazy producer for it that runs only when the debounce
+ * timer or `flushNow()` actually writes (#4376).
+ */
+export type BackupMirrorInput<T = string> = T | (() => T);
+
+/**
  * Debounced mirror scheduler. One rolling timer per process: the last
  * mutation batch wins, and the write happens `debounceMs` after the batch
  * settles (at most once per batch, per the durability spec).
@@ -137,18 +143,21 @@ export function mergeImportedSessions(current: AISession[], imported: AISession[
  * 载荷按引用保存，序列化推迟到真正写出时（见 `writeSessionsBackupGeneration`）：
  * 流式回复期间每 500ms 一次的存储写入只替换引用，不再每次把整库转成 JSON。
  * 调用方必须传入不可变的会话数组（React 状态本身即如此）。
+ * Also accepts a lazy producer (e.g. `() => JSON.stringify(...)`), which is
+ * invoked only for the payload that is finally written; superseded and reset
+ * producers never run.
  */
 export class DebouncedBackupMirror<T = string> {
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private pending: { payload: T } | null = null;
+  private pending: { input: BackupMirrorInput<T> } | null = null;
 
   constructor(
     private readonly write: (payload: T) => void,
     private readonly debounceMs: number = AI_SESSIONS_BACKUP_DEBOUNCE_MS,
   ) {}
 
-  schedule(payload: T) {
-    this.pending = { payload };
+  schedule(input: BackupMirrorInput<T>) {
+    this.pending = { input };
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -173,7 +182,9 @@ export class DebouncedBackupMirror<T = string> {
   private writePending() {
     const pending = this.pending;
     this.pending = null;
-    if (pending) this.write(pending.payload);
+    if (!pending) return;
+    const { input } = pending;
+    this.write(typeof input === 'function' ? (input as () => T)() : (input as T));
   }
 }
 

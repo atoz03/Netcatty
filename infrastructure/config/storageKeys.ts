@@ -1,7 +1,6 @@
 export const STORAGE_KEY_HOSTS = 'netcatty_hosts_v1';
 export const STORAGE_KEY_KEYS = 'netcatty_keys_v1';
 export const STORAGE_KEY_GROUPS = 'netcatty_groups_v1';
-export const STORAGE_KEY_CUSTOM_GROUPS = STORAGE_KEY_GROUPS;
 export const STORAGE_KEY_SNIPPETS = 'netcatty_snippets_v1';
 export const STORAGE_KEY_SNIPPET_PACKAGES = 'netcatty_snippet_packages_v1';
 export const STORAGE_KEY_NOTES = 'netcatty_notes_v1';
@@ -67,12 +66,12 @@ export const STORAGE_KEY_VAULT_HOSTS_SORT_MODE = 'netcatty_vault_hosts_sort_mode
 export const STORAGE_KEY_VAULT_HOSTS_TREE_EXPANDED = 'netcatty_vault_hosts_tree_expanded_v1';
 export const STORAGE_KEY_VAULT_SIDEBAR_COLLAPSED = 'netcatty_vault_sidebar_collapsed_v1';
 export const STORAGE_KEY_VAULT_SIDEBAR_WIDTH = 'netcatty_vault_sidebar_width_v1';
+/** Vault left sidebar navigation item order and visibility (built-in + plugin pages). */
+export const STORAGE_KEY_VAULT_NAV_CONFIG = 'netcatty_vault_nav_config_v1';
 export const STORAGE_KEY_VAULT_KEYS_VIEW_MODE = 'netcatty_vault_keys_view_mode_v1';
 export const STORAGE_KEY_VAULT_PROXY_PROFILES_VIEW_MODE = 'netcatty_vault_proxy_profiles_view_mode_v1';
 export const STORAGE_KEY_VAULT_SNIPPETS_VIEW_MODE = 'netcatty_vault_snippets_view_mode_v1';
-export const STORAGE_KEY_VAULT_NOTES_VIEW_MODE = 'netcatty_vault_notes_view_mode_v1';
 export const STORAGE_KEY_VAULT_NOTES_EDITOR_MODE = 'netcatty_vault_notes_editor_mode_v1';
-export const STORAGE_KEY_VAULT_NOTES_SELECTED_GROUP = 'netcatty_vault_notes_selected_group_v1';
 export const STORAGE_KEY_VAULT_NOTES_TREE_WIDTH = 'netcatty_vault_notes_tree_width_v1';
 export const STORAGE_KEY_VAULT_NOTES_FONT_FAMILY = 'netcatty_vault_notes_font_family_v1';
 export const STORAGE_KEY_VAULT_NOTES_FONT_SIZE = 'netcatty_vault_notes_font_size_v1';
@@ -141,10 +140,18 @@ export const STORAGE_KEY_SFTP_DOUBLE_CLICK_BEHAVIOR = 'netcatty_sftp_double_clic
 export const STORAGE_KEY_SFTP_AUTO_SYNC = 'netcatty_sftp_auto_sync_v1';
 export const STORAGE_KEY_SFTP_SHOW_HIDDEN_FILES = 'netcatty_sftp_show_hidden_files_v1';
 export const STORAGE_KEY_SFTP_USE_COMPRESSED_UPLOAD = 'netcatty_sftp_use_compressed_upload_v1';
+export const STORAGE_KEY_SFTP_USE_PACKED_DOWNLOAD = 'netcatty_sftp_use_packed_download_v1';
+/**
+ * Default local folder for SFTP download dialogs. Device-local on purpose:
+ * absolute paths differ between machines, so this key is never cloud-synced.
+ * Empty / missing means "system Downloads folder".
+ */
+export const STORAGE_KEY_SFTP_DEFAULT_DOWNLOAD_DIR = 'netcatty_sftp_default_download_dir_v1';
 export const STORAGE_KEY_SFTP_TRANSFER_CENTER = 'netcatty_sftp_transfer_center_v1';
 export const STORAGE_KEY_SFTP_AUTO_OPEN_SIDEBAR = 'netcatty_sftp_auto_open_sidebar_v1';
 export const STORAGE_KEY_SFTP_FOLLOW_TERMINAL_CWD = 'netcatty_sftp_follow_terminal_cwd_v1';
 export const STORAGE_KEY_SFTP_DEFAULT_VIEW_MODE = 'netcatty_sftp_default_view_mode_v1';
+export const STORAGE_KEY_SFTP_TREE_DOUBLE_CLICK_BEHAVIOR = 'netcatty_sftp_tree_double_click_behavior_v1';
 /** Compact vs comfortable SFTP file-list row density. */
 export const STORAGE_KEY_SFTP_LIST_DENSITY = 'netcatty_sftp_list_density_v1';
 export const STORAGE_KEY_SFTP_HOST_VIEW_MODES = 'netcatty_sftp_host_view_modes_v1';
@@ -218,6 +225,7 @@ export const STORAGE_KEY_AI_COMMAND_BLOCKLIST = 'netcatty_ai_command_blocklist_v
 export const STORAGE_KEY_AI_COMMAND_TIMEOUT = 'netcatty_ai_command_timeout_v1';
 export const STORAGE_KEY_AI_RESPONSE_IDLE_TIMEOUT = 'netcatty_ai_response_idle_timeout_v1';
 export const STORAGE_KEY_AI_MAX_ITERATIONS = 'netcatty_ai_max_iterations_v1';
+export const STORAGE_KEY_AI_TOOL_OUTPUT_MAX_CHARS = 'netcatty_ai_tool_output_max_chars_v1';
 export const STORAGE_KEY_AI_SESSION_MESSAGE_CAP = 'netcatty_ai_session_message_cap_v1';
 export const STORAGE_KEY_AI_SESSIONS = 'netcatty_ai_sessions_v1';
 /** Byte-budget overflow JSON; further chunks use suffixes _2, _3, etc. */
@@ -271,11 +279,6 @@ export const STORAGE_KEY_AI_PANEL_DIAGNOSTIC_PROFILE = 'netcatty.aiDebug.profile
 
 // SFTP Transfer Concurrency
 export const STORAGE_KEY_SFTP_TRANSFER_CONCURRENCY = 'netcatty_sftp_transfer_concurrency_v1';
-/**
- * Legacy key only. Folder full-tree pre-scan was removed; values are ignored
- * so old localStorage / sync payloads do not resurrect a live setting.
- */
-export const STORAGE_KEY_SFTP_FOLDER_PRESCAN = 'netcatty_sftp_folder_prescan_v1';
 /** Skip files when target size + mtime already match the source (rsync-like). */
 export const STORAGE_KEY_SFTP_SKIP_UNCHANGED = 'netcatty_sftp_skip_unchanged_v1';
 /**
@@ -364,3 +367,20 @@ export const STORAGE_KEY_MONITOR_HIDDEN_COLUMNS = "netcatty_monitor_hidden_colum
 
 // Preferred application for saved terminal logs (independent of SFTP associations).
 export const STORAGE_KEY_SESSION_LOG_APPLICATION = "netcatty.sessionLogApplication";
+
+// Remote Desktop (VNC / RDP) TOFU pinned TLS certificates (SHA-256 fingerprints).
+export const STORAGE_KEY_KNOWN_REMOTE_DESKTOP_CERTS = 'netcatty_known_remote_desktop_certs_v1';
+export const KNOWN_REMOTE_DESKTOP_CERTS = STORAGE_KEY_KNOWN_REMOTE_DESKTOP_CERTS;
+
+// Remote Desktop Session Recordings (device-local settings)
+export const STORAGE_KEY_REMOTE_DESKTOP_AUTO_RECORD = 'netcatty_remote_desktop_auto_record_v1';
+export const STORAGE_KEY_REMOTE_DESKTOP_RECORDING_FPS = 'netcatty_remote_desktop_recording_fps_v1';
+export const STORAGE_KEY_REMOTE_DESKTOP_RECORDING_INCLUDE_AUDIO = 'netcatty_remote_desktop_recording_include_audio_v1';
+export const STORAGE_KEY_REMOTE_DESKTOP_RECORDING_MAX_MB = 'netcatty_remote_desktop_recording_max_mb_v1';
+export const STORAGE_KEY_REMOTE_DESKTOP_RECORDING_RETENTION_DAYS = 'netcatty_remote_desktop_recording_retention_days_v1';
+
+// Remote Desktop AI Computer Use audit log (device-local)
+export const STORAGE_KEY_REMOTE_DESKTOP_AI_AUDIT = 'netcatty_remote_desktop_ai_audit_v1';
+
+// Remote Desktop RDPDR local shared folders per host (device-local, never synced to cloud/iOS)
+export const STORAGE_KEY_REMOTE_DESKTOP_SHARED_FOLDERS = 'netcatty_remote_desktop_shared_folders_v1';

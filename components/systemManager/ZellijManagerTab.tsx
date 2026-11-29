@@ -22,7 +22,7 @@ import {
   SystemPanelShell,
   SystemPanelToolbar,
 } from './SystemPanelUi';
-import { usePolling, useStableTranslate } from './hooks/useSystemManager';
+import { usePolling, useStableTranslate } from '../../application/state/useSystemManager';
 import { TmuxNewSessionModal } from './TmuxNewSessionModal';
 import { ZellijSessionCard } from './ZellijSessionCard';
 import { mergePollListByKey, useStableListOrder } from './listStable';

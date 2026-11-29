@@ -111,13 +111,14 @@ export interface SendToCattyContext {
   activeModelId: string;
   /** 本轮选择的思考强度；原样传给 CattyTurnContext.reasoningEffort。 */
   reasoningEffort?: string;
-  scopeType: 'terminal' | 'workspace';
+  scopeType: 'terminal' | 'workspace' | 'global';
   scopeTargetId?: string;
   scopeLabel?: string;
   globalPermissionMode: AIPermissionMode;
   commandBlocklist?: string[];
   commandTimeout?: number;
   responseIdleTimeout?: number;
+  toolOutputMaxChars?: number;
   terminalSessions: TerminalSessionInfo[];
   webSearchConfig?: WebSearchConfig | null;
   getExecutorContext?: () => ExecutorContext;
@@ -126,6 +127,7 @@ export interface SendToCattyContext {
   selectedUserSkillSlugs?: string[];
   permissionMode?: AIPermissionMode;
   forceCompaction?: boolean;
+  pluginContext?: import('../../infrastructure/ai/pluginAiSidebarTypes').PluginAISidebarTurnContext | null;
 }
 
 export interface SendToExternalContext {

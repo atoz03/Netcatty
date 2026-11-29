@@ -252,6 +252,8 @@ test("Escape and Cmd/Ctrl+W cancel a running host connection test like Cancel", 
       timeLeft: 20,
       isAwaitingUserInput: false,
       isCancelling: false,
+      probeResult: null,
+      activeProtocol: "ssh",
     });
     const connectionTest = (status: HostConnectionTestState["status"]) => ({
       state: state(status),

@@ -47,6 +47,7 @@ const navigatorPlatform = typeof navigator !== 'undefined' ? navigator.platform 
 const EMPTY_VAULT_NOTES: never[] = [];
 const EMPTY_VAULT_HOSTS: never[] = [];
 const EMPTY_VAULT_SNIPPETS: never[] = [];
+const EMPTY_ARRAY: never[] = [];
 const subscribeShellHistoryNoop = () => () => {};
 
 function useSidePanelLiveSnapshotForTab(tabId: string, subscribe: boolean) {
@@ -252,7 +253,7 @@ function SidePanelSftpSlotInner({
 export const SidePanelSftpSlot = memo(SidePanelSftpSlotInner);
 SidePanelSftpSlot.displayName = 'SidePanelSftpSlot';
 
-function SidePanelBrowserSlot({ tabId, ctx, isVisible }: {
+function SidePanelBrowserSlotInner({ tabId, ctx, isVisible }: {
   tabId: string;
   ctx: SidePanelStableContext;
   isVisible: boolean;
@@ -303,6 +304,9 @@ function SidePanelBrowserSlot({ tabId, ctx, isVisible }: {
   );
 }
 
+export const SidePanelBrowserSlot = memo(SidePanelBrowserSlotInner);
+SidePanelBrowserSlot.displayName = 'SidePanelBrowserSlot';
+
 function SidePanelSystemSlotInner({
   tabId,
   ctx,
@@ -343,11 +347,43 @@ function SidePanelSystemSlotInner({
     );
 
   const {
+    effectiveHosts,
+    hosts,
+    identities,
+    keys,
+    knownHosts,
     onOpenManagedTerminal,
     refocusActiveTerminalSession,
+    sftpAuthHostBySessionId,
     snippets,
     terminalSettings,
   } = ctx;
+  const authHosts = sftpAuthHostBySessionId as Map<string, Host> | undefined;
+  const authHost = systemSession ? (authHosts?.get(systemSession.id) ?? null) : null;
+  const portForwardingContext = React.useMemo(
+    () => ({
+      session: systemSession,
+      sessionHost: systemHost,
+      authHost,
+      vaultHosts: (hosts ?? EMPTY_VAULT_HOSTS) as Host[],
+      effectiveHosts: (effectiveHosts ?? EMPTY_VAULT_HOSTS) as Host[],
+      keys: (keys ?? EMPTY_ARRAY) as import('../../domain/models').SSHKey[],
+      identities: (identities ?? EMPTY_ARRAY) as import('../../domain/models').Identity[],
+      knownHosts: (knownHosts ?? EMPTY_ARRAY) as import('../../domain/models').KnownHost[],
+      terminalSettings,
+    }),
+    [
+      authHost,
+      effectiveHosts,
+      hosts,
+      identities,
+      keys,
+      knownHosts,
+      systemHost,
+      systemSession,
+      terminalSettings,
+    ],
+  );
 
   return (
     <div className={sidePanelHiddenPanelClassName(!isVisible)}>
@@ -361,6 +397,7 @@ function SidePanelSystemSlotInner({
         snippets={snippets}
         onOpenManagedTerminal={onOpenManagedTerminal}
         onRequestTerminalFocus={refocusActiveTerminalSession}
+        portForwardingContext={portForwardingContext}
       />
     </div>
   );
@@ -617,6 +654,7 @@ function SidePanelAiSlotInner({
     onOpenVaultSectionFromChat,
     onOpenVaultSnippetFromChat,
     onSetWorkspaceAnchorChat,
+    handleFocusAIScopeTarget,
     validAIScopeTargetIds,
     aiScopeHostIdsByTargetId,
   } = ctx;
@@ -684,6 +722,7 @@ function SidePanelAiSlotInner({
         onOpenVaultSectionFromChat={onOpenVaultSectionFromChat}
         onOpenVaultSnippetFromChat={onOpenVaultSnippetFromChat}
         onSetWorkspaceAnchorChat={onSetWorkspaceAnchorChat as ((workspaceId: string, chatId: string | null) => void) | undefined}
+        onFocusAIScopeTarget={handleFocusAIScopeTarget as ((target: { type: 'terminal' | 'workspace'; targetId: string }) => boolean) | undefined}
         workspaces={workspaces}
       />
     </AISidePanelStateRoot>

@@ -51,6 +51,7 @@ export type SessionSnapshotActions = Pick<
   | 'createLocalTerminal'
   | 'createSerialSession'
   | 'connectToHost'
+  | 'connectToHostRemoteDesktop'
   | 'updateSessionStatus'
   | 'updateSessionFontSize'
   | 'clearSessionFontSizeOverride'
@@ -84,6 +85,7 @@ export type SessionSnapshotActions = Pick<
   | 'updateSessionRestoreCwd'
   | 'getSessionRestoreCwd'
   | 'updateSessionDynamicTitle'
+  | 'updateSessionPromptHost'
   | 'updateSessionCodingCliProvider'
 >;
 

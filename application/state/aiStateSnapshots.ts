@@ -34,6 +34,7 @@ import {
   readLiveSessionsArray,
   writeSessionsBackupGeneration,
   type AiSessionsBackupBridge,
+  type BackupMirrorInput,
 } from './aiSessionsBackup';
 import {
   idbDeleteSessionIds,
@@ -116,6 +117,9 @@ export function cleanupClosedTerminalSessions(terminalSessionIds: string[]) {
 function isScopeKeyActive(scopeKey: string, activeTargetIds: Set<string>) {
   const separatorIndex = scopeKey.indexOf(':');
   if (separatorIndex === -1) return true;
+
+  const scopeType = scopeKey.slice(0, separatorIndex);
+  if (scopeType === 'global') return true;
 
   const targetId = scopeKey.slice(separatorIndex + 1);
   if (!targetId) return true;
@@ -390,6 +394,7 @@ let idbWriteQueue: Promise<void> = Promise.resolve();
 /** Test hook: reset diff state between tests. */
 export function __resetIdbPersistenceForTests() {
   lastPersistedSessionsById = new Map();
+  lastMirroredSessions = null;
   idbWriteQueue = Promise.resolve();
   // Tests swap the fake indexedDB factory between cases; the cached open
   // handle must not survive the swap.
@@ -523,12 +528,13 @@ export function flushBackupMirror() {
 export function __resetBackupMirrorForTests() {
   backupMirror.reset();
   aiSessionsBackupRecoveryPending = false;
+  lastMirroredSessions = null;
 }
 
-export function scheduleBackupMirror(payload: BackupMirrorPayload) {
+export function scheduleBackupMirror(input: BackupMirrorInput<BackupMirrorPayload>) {
   if (aiSessionsBackupRecoveryPending) return;
   try {
-    backupMirror.schedule(payload);
+    backupMirror.schedule(input);
   } catch {
     // ignore
   }
@@ -545,6 +551,13 @@ function writeImmediateBackupGeneration(sessions: readonly AISession[]) {
   }
 }
 
+/**
+ * The persisted set the backup mirror last scheduled (#4376 no-op guard). The
+ * first write after a reset mirrors once even when the per-record diff is
+ * empty, so every process leaves a fresh generation; afterwards only real
+ * changes schedule one.
+ */
+let lastMirroredSessions: readonly AISession[] | null = null;
 
 /**
  * Persist sessions. Writes go to IndexedDB, one record per session, through a
@@ -592,8 +605,11 @@ export function writeSessionsForStorage(
 
     // Perf (#4121)：同一不可变数组被防抖保存和云同步收集重复写入时，差量为空，
     // 不再调度备份。调度只保存数组引用，整库序列化推迟到防抖窗口结束时进行一次。
-    if (changed.length > 0 || removedIds.length > 0) {
-      scheduleBackupMirror(persisted);
+    if (changed.length > 0 || removedIds.length > 0 || lastMirroredSessions === null) {
+      if (!aiSessionsBackupRecoveryPending) {
+        scheduleBackupMirror(persisted);
+        lastMirroredSessions = persisted;
+      }
     }
     queueIdbSessionSync(changed, removedIds, prevById, persisted);
     return true;

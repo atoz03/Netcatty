@@ -26,6 +26,7 @@ import { STORAGE_KEY_AI_PERMISSION_GRANTS } from '../../config/storageKeys';
 import { globalTraceStore } from '../harness/traceStore';
 import {
   getActivePermissionGrants,
+  isFreshApprovalOnlyCapability,
   matchPermissionGrant,
   resolveCapabilityId,
   sanitizePermissionGrants,
@@ -71,14 +72,6 @@ function refreshPermissionGrantsFromStorage(): void {
   setActivePermissionGrants(
     sanitizePermissionGrants(localStorageAdapter.read<unknown>(STORAGE_KEY_AI_PERMISSION_GRANTS)),
   );
-}
-
-export function setGrantPersister(persister: GrantPersister | null): void {
-  grantPersisterStack.length = 0;
-  if (persister) {
-    grantPersisterStack.push(persister);
-  }
-  grantPersister = persister;
 }
 
 /** Register a grant persister; supports multiple mounted AI panels via a stack. */
@@ -154,8 +147,11 @@ function emitApprovalEvent(
 }
 
 function isGrantedByRules(request: ApprovalRequest): boolean {
-  refreshPermissionGrantsFromStorage();
   const capabilityId = request.capabilityId ?? resolveCapabilityId(request.toolName);
+  if (isFreshApprovalOnlyCapability(capabilityId)) {
+    return false;
+  }
+  refreshPermissionGrantsFromStorage();
   return matchPermissionGrant(getActivePermissionGrants(), {
     capabilityId,
     chatSessionId: request.chatSessionId,
@@ -419,13 +415,6 @@ export function clearPendingApprovalIds(toolCallIds: string[]): void {
       try { listener(clearedIds); } catch { /* ignore listener errors */ }
     }
   }
-}
-
-/**
- * Check if a specific toolCallId has a pending approval.
- */
-export function hasPendingApproval(toolCallId: string): boolean {
-  return pendingApprovals.has(toolCallId);
 }
 
 /**

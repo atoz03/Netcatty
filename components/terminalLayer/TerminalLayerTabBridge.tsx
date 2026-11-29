@@ -12,6 +12,7 @@ import { useSystemCapabilitiesWarmup } from '../../application/state/useSystemMa
 import { cn } from '../../lib/utils';
 import type { Host, TerminalSession, Workspace } from '../../types';
 import { resolveTerminalHibernateEnabled } from '../../domain/terminalHibernate';
+import { isRemoteDesktopProtocol } from '../../domain/remoteDesktop';
 import { resolveTerminalSftpHost } from '../../domain/sftpTerminalIdentity';
 import { shouldMeasureTerminalLayerLayout } from '../terminalPaneVisibility';
 import { TerminalLayerView } from './TerminalLayerView';
@@ -27,6 +28,7 @@ import {
   collectSidePanelPanes,
   type SidePanelLayout,
 } from '../../domain/sidePanelLayout';
+import type { PaneMagnificationTarget } from '../../domain/paneMagnification';
 
 type StableRef = React.MutableRefObject<Record<string, any>>;
 
@@ -53,7 +55,14 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
   const sftpAuthHostBySessionId = s.sftpAuthHostBySessionId as Map<string, Host>;
   const sidePanelOpenTabs = s.sidePanelOpenTabs as Map<string, SidePanelTab>;
   const sidePanelLayouts = s.sidePanelLayouts as Map<string, SidePanelLayout>;
+  const magnifiedPanesByTab = s.magnifiedPanesByTab as ReadonlyMap<string, PaneMagnificationTarget>;
   const showHostTreeSidebar = s.showHostTreeSidebar as boolean | undefined;
+
+  const activeMagnifiedPane = useMemo(() => {
+    if (!activeTabId) return null;
+    const target = magnifiedPanesByTab.get(activeTabId);
+    return target ? { tabId: activeTabId, target } : null;
+  }, [activeTabId, magnifiedPanesByTab]);
 
   const activeWorkspace = useMemo(
     () => (activeTabId ? workspaceById.get(activeTabId) : undefined),
@@ -68,7 +77,11 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
   const hibernateHiddenTabs = resolveTerminalHibernateEnabled(s.terminalSettings);
   const localWorkspaceIds = useMemo(() => new Set(
     sessions
-      .filter((session) => session.workspaceId && sessionHostsMap.get(session.id)?.protocol === 'local')
+      .filter((session) =>
+        session.workspaceId
+        && (sessionHostsMap.get(session.id)?.protocol === 'local'
+          || isRemoteDesktopProtocol(session.protocol)),
+      )
       .map((session) => session.workspaceId as string),
   ), [sessionHostsMap, sessions]);
   const shouldKeepHiddenWorkspaceLaidOut = useCallback(
@@ -111,7 +124,7 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
     activeSession,
     activeWorkspace,
     isFocusMode,
-    hasMagnifiedPane: !!activeWorkspace && activeWorkspace.id === s.magnifiedPane?.tabId,
+    hasMagnifiedPane: !!activeWorkspace && activeWorkspace.id === activeMagnifiedPane?.tabId,
     shouldKeepHiddenWorkspaceLaidOut,
     onAddSessionToWorkspace: s.onAddSessionToWorkspace,
     onCreateWorkspaceFromSessions: s.onCreateWorkspaceFromSessions,
@@ -498,6 +511,7 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
     handleFontWeightChangeForFocusedSession: themeState.handleFontWeightChangeForFocusedSession,
     handleFontWeightResetForFocusedSession: themeState.handleFontWeightResetForFocusedSession,
     handleOpenAI: s.handleOpenAI,
+    handleFocusAIScopeTarget: s.handleFocusAIScopeTarget,
     handleOpenNotes: s.handleOpenNotes,
     getActiveTerminalSessionId: s.getActiveTerminalSessionId,
     handleSwitchSidePanelTab: s.handleSwitchSidePanelTab,
@@ -571,7 +585,7 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
     keys: s.keys,
     knownHosts: s.knownHosts,
     MessageSquare: s.MessageSquare,
-    magnifiedPane: s.magnifiedPane,
+    magnifiedPane: activeMagnifiedPane,
     mountedAiTabIds: s.mountedAiTabIds,
     mountedSftpTabIds: s.mountedSftpTabIds,
     notesMountedTabIds: s.notesMountedTabIds,
@@ -582,6 +596,7 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
     systemMountedTabIds: s.systemMountedTabIds,
     themeMountedTabIds: s.themeMountedTabIds,
     onConnectToHost: s.onConnectToHost,
+    onConnectRemoteDesktop: s.onConnectRemoteDesktop,
     onCreateLocalTerminal: s.onCreateLocalTerminal,
     onHotkeyAction: s.onHotkeyAction,
     onReorderWorkspaceSessions: s.onReorderWorkspaceSessions,
@@ -722,7 +737,7 @@ export function TerminalLayerTabBridge({ stableRef }: { stableRef: StableRef }) 
     isFocusMode,
     isSidePanelOpenForCurrentTab,
     isTerminalLayerVisible,
-    s.magnifiedPane,
+    activeMagnifiedPane,
     resizing,
     resolveAIExecutorContext,
     sessionHostsMap,

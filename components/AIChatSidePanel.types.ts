@@ -98,6 +98,7 @@ export interface AIChatSidePanelProps {
   commandTimeout?: number;
   responseIdleTimeout?: number;
   maxIterations?: number;
+  toolOutputMaxChars?: number;
 
   // Web search
   webSearchConfig?: WebSearchConfig | null;
@@ -106,7 +107,7 @@ export interface AIChatSidePanelProps {
   quickMessages?: AIQuickMessage[];
 
   // Context
-  scopeType: 'terminal' | 'workspace';
+  scopeType: 'terminal' | 'workspace' | 'global';
   scopeTargetId?: string;
   scopeHostIds?: string[];
   scopeLabel?: string;
@@ -114,6 +115,8 @@ export interface AIChatSidePanelProps {
   focusedSessionId?: string;
   /** Issue #4098 phase 2: pin the AI chat a workspace scope is anchored to. */
   onSetWorkspaceAnchorChat?: (workspaceId: string, chatId: string | null) => void;
+  /** Focus an already-open terminal or workspace tab and ensure its AI side panel is visible. */
+  onFocusAIScopeTarget?: (target: { type: 'terminal' | 'workspace'; targetId: string }) => boolean;
   /** Live workspaces (with their anchor chat and member host IDs), used for scope titles, anchor resolution, and explicit workspace rebinds. */
   workspaces?: Array<{ id: string; title: string; anchorChatId?: string; hostIds?: string[] }>;
   /** All currently live terminal (and workspace) scope target ids. */
@@ -125,6 +128,8 @@ export interface AIChatSidePanelProps {
     hostname: string;
     label: string;
     connected: boolean;
+    workspaceId?: string;
+    hiddenFromTabs?: boolean;
   }>;
 
   // Terminal session context (from parent)
@@ -141,13 +146,21 @@ export interface AIChatSidePanelProps {
     connected: boolean;
   }>;
   resolveExecutorContext?: (scope: {
-    type: 'terminal' | 'workspace';
+    type: 'terminal' | 'workspace' | 'global';
     targetId?: string;
     label?: string;
   }) => ExecutorContext;
 
   // Visibility
   isVisible?: boolean;
+
+  // Plugin contextual sidebar integration (native Catty Agent + plugin tools)
+  pluginContext?: import('../infrastructure/ai/pluginAiSidebarTypes').PluginAISidebarTurnContext | null;
+  pluginSuggestedPrompts?: readonly import('../infrastructure/ai/pluginAiSidebarTypes').PluginAISidebarPrompt[];
+  pendingPluginPrompt?: { id: number; prompt: string; autoSend?: boolean } | null;
+  onPendingPluginPromptConsumed?: (id: number) => void;
+  onClosePanel?: () => void;
+  borderlessChrome?: boolean;
 
   // Vault artifact navigation (from AI chat tool results)
   notes?: VaultNote[];

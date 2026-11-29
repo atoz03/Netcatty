@@ -227,7 +227,7 @@ function buildExternalAgentContextualPrompt({ mode, prompt, chatSessionId, defau
   return `${systemContext}\n\n${prompt}`;
 }
 
-const { execViaPty } = require("./ai/ptyExec.cjs");
+const execViaPty = (...args) => require("./ai/ptyExec.cjs").execViaPty(...args);
 
 let externalMcpController = null;
 let userDataDir = null;
@@ -889,7 +889,6 @@ async function streamRequest(url, options, event, requestId, skipTLS) {
 function createHandlerContext(ipcMain) {
   return {
     ipcMain,
-    require,
     https,
     http,
     path,
@@ -1067,10 +1066,18 @@ function cleanup() {
     registeredContext.sdkActiveStreams.clear();
   }
   try {
-    registeredContext?.codexAppServerRuntime?.close?.();
+    if (typeof registeredContext?.closeCodexAppServerRuntimeIfLoaded === "function") {
+      registeredContext.closeCodexAppServerRuntimeIfLoaded();
+    } else {
+      registeredContext?.codexAppServerRuntime?.close?.();
+    }
   } catch {}
   try {
-    registeredContext?.codebuddySessionManager?.closeAll?.();
+    if (typeof registeredContext?.closeCodebuddySessionsIfLoaded === "function") {
+      registeredContext.closeCodebuddySessionsIfLoaded();
+    } else {
+      registeredContext?.codebuddySessionManager?.closeAll?.();
+    }
   } catch {}
 
   for (const [id, session] of codexLoginSessions) {
@@ -1080,6 +1087,20 @@ function cleanup() {
   }
   codexLoginSessions.clear();
   invalidateCodexValidationCache();
+  try {
+    // Only reset the OpenCode list-server pool if the driver module was already
+    // loaded in this process; never cold-load opencodeDriver.cjs during quit.
+    const opencodeDriverPath = require.resolve("./aiBridge/sdk/opencodeDriver.cjs");
+    const cachedOpencodeDriver = require.cache[opencodeDriverPath];
+    if (cachedOpencodeDriver?.exports?.resetOpenCodeListServerPool) {
+      cachedOpencodeDriver.exports.resetOpenCodeListServerPool();
+    } else {
+      const opencodeV2Path = require.resolve("./aiBridge/sdk/opencodeV2.cjs");
+      require.cache[opencodeV2Path]?.exports?.resetOpenCodeV2ListServerPool?.();
+    }
+  } catch {
+    // Ignore OpenCode list-server pool cleanup failures during shutdown.
+  }
   try {
     externalMcpController?.cleanup?.();
   } catch {

@@ -20,7 +20,6 @@ import type { Snippet } from "../../../domain/models";
 import { recordCommand, subscribeCommandHistoryCleared } from "../../../application/state/commandHistoryStore";
 import { seedLocalShellHistoryFromHistfiles } from "./localShellHistorySeed";
 import { shellEscape } from "./completionEngine";
-import { preloadCommonSpecs } from "./figSpecLoader";
 import {
   listDirectoryEntries,
   normalizePathTokenForLookup,
@@ -390,13 +389,9 @@ export function useTerminalAutocomplete(
    */
   const typedBufferReliableRef = useRef<boolean>(true);
 
-  // Preload common specs on first mount (only if enabled)
-  useEffect(() => {
-    if (settings.enabled) {
-      preloadCommonSpecs();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Fig command specs are loaded on demand in completionEngine.ts via loadSpec()
+  // when a command is typed, avoiding ~25 MiB of permanent main-process ESM
+  // cache and renderer specCache overhead from eagerly importing 67 specs.
 
   // Local Terminal: seed autocomplete history from ~/.zsh_history (etc.) once
   // per stable hostId so prefix suggestions match Ghostty-style histfile recall
@@ -1345,7 +1340,7 @@ export function useTerminalAutocomplete(
     [handleCommandHistoryCleared],
   );
 
-  /** Accept a snippet: clear the matched word (or the whole line for a script
+  /** Accept a snippet: clear the matched label or word (or the whole line for a script
    *  or a shell prompt), then run it via onAcceptSnippet. */
   const acceptSnippet = useCallback((snippet: Snippet): boolean => {
     const term = termRef.current;
@@ -1363,6 +1358,7 @@ export function useTerminalAutocomplete(
           os: hostOsRef.current,
           promptText: prompt.promptText,
           snippetKind: snippet.kind,
+          snippetLabel: snippet.label,
         });
         if (clearSequence) writeToTerminal(clearSequence);
       }

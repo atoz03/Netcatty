@@ -272,7 +272,7 @@ export type HostConfirmRequest = {
 
 export type HostDrawnViewEvent = {
   nodeId: string;
-  type: "click" | "input" | "change" | "keydown" | "keyup" | "focusin" | "focusout" | "compositionstart" | "compositionupdate" | "compositionend" | "dismiss" | "submit" | "reset" | "dblclick" | "contextmenu" | "scroll" | "widget";
+  type: "click" | "input" | "change" | "keydown" | "keyup" | "focusin" | "focusout" | "compositionstart" | "compositionupdate" | "compositionend" | "dismiss" | "submit" | "reset" | "dblclick" | "contextmenu" | "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "wheel" | "scroll" | "widget";
   value?: string;
   checked?: boolean;
   eventId?: number;
@@ -285,6 +285,13 @@ export type HostDrawnViewEvent = {
   values?: Array<string>;
   x?: number;
   y?: number;
+  pointerId?: number;
+  button?: number;
+  buttons?: number;
+  pointerType?: "mouse" | "pen" | "touch";
+  deltaX?: number;
+  deltaY?: number;
+  deltaMode?: number;
   scrollTop?: number;
   scrollLeft?: number;
   clientHeight?: number;
@@ -313,6 +320,10 @@ export type HostDrawnViewMessage = ({
   kind: "host-ui.event";
   instanceId: string;
   event: HostDrawnViewEvent;
+}) | ({
+  kind: "host-ui.activate";
+  instanceId: string;
+  params?: JsonValue;
 });
 
 export type HostDrawnViewOpenRequest = {
@@ -329,6 +340,10 @@ export type HostFileDialogFilter = {
   extensions: Array<string>;
 };
 
+export type HostFileHandleBindRequest = {
+  handleId: string;
+};
+
 export type HostFileHandleCloseRequest = {
   handleId: string;
 };
@@ -338,6 +353,16 @@ export type HostFileHandleReadRequest = {
   offset?: number;
   length?: number;
   encoding?: "base64" | "utf8";
+};
+
+export type HostFileHandleReopenRequest = {
+  bindingToken: string;
+  readAs?: "bytes" | "utf8";
+  maxBytes?: number;
+};
+
+export type HostFileHandleRevokeRequest = {
+  bindingToken: string;
 };
 
 export type HostFileHandleWriteRequest = {
@@ -2328,6 +2353,19 @@ export type ViewContribution = {
 };
 
 export type ViewLocation = "aside" | "panel" | "tab" | "modal" | "vault-page" | "terminal-sidebar";
+
+export type ViewOpenLimits = {"maxParamsBytes":16384};
+
+export type ViewOpenParams = {
+  viewId: ContributionId;
+  params?: JsonValue;
+};
+
+export type ViewOpenResult = {
+  opened: boolean;
+  focused: boolean;
+  location?: ViewLocation;
+};
 
 export type WireIntegerLimits = {"maxSafeInteger":9007199254740991};
 

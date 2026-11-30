@@ -4,10 +4,11 @@ declare global {
   /**
    * Opt-in directory hints for native open/save dialogs. The main process
    * opens `preferredDirectory` when it is an existing absolute directory and
-   * otherwise falls back to the named system folder.
+   * otherwise tries `secondaryDirectory` before the named system folder.
    */
   interface NetcattyDialogDirectoryOptions {
     preferredDirectory?: string;
+    secondaryDirectory?: string;
     fallbackDirectory?: "downloads";
   }
 
@@ -170,6 +171,7 @@ declare global {
     writeClipboardText?(text: string): Promise<boolean>;
     readClipboardFiles?(): Promise<Array<{ path: string; name: string; isDirectory: boolean; size?: number }>>;
     readClipboardImage?(): Promise<{ path: string; name: string; mediaType: string; size?: number } | null>;
+    readClipboardImagePng?(): Promise<Uint8Array | null>;
     hasClipboardImage?(): Promise<boolean>;
 
     // Credential encryption (field-level safeStorage for sensitive data at rest)

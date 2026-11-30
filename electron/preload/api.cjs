@@ -519,8 +519,8 @@ function createPreloadApi(ctx) {
       timeoutMs: options?.timeoutMs,
     });
   },
-  readWslSessionDirectory: (sessionId, operation, path) =>
-    ipcRenderer.invoke('netcatty:local:wslDirectory', { sessionId, operation, path }),
+  readLocalSessionDirectory: (sessionId, operation, path) =>
+    ipcRenderer.invoke('netcatty:local:sessionDirectory', { sessionId, operation, path }),
   getSessionRemoteInfo: async (sessionId) => {
     return ipcRenderer.invoke("netcatty:ssh:remoteInfo", { sessionId });
   },
@@ -2066,6 +2066,9 @@ function createPreloadApi(ctx) {
   },
   readClipboardImage: async () => {
     return ipcRenderer.invoke("netcatty:clipboard:readImage");
+  },
+  readClipboardImagePng: async () => {
+    return ipcRenderer.invoke("netcatty:clipboard:readImagePng");
   },
   hasClipboardImage: async () => {
     return ipcRenderer.invoke("netcatty:clipboard:hasImage");

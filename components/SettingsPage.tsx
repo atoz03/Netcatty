@@ -261,6 +261,12 @@ const SettingsAITabContainer: React.FC = () => {
                 setQuickMessages={aiState.setQuickMessages}
                 showTerminalSelectionAIAction={aiState.showTerminalSelectionAIAction}
                 setShowTerminalSelectionAIAction={aiState.setShowTerminalSelectionAIAction}
+                autoLlmTitle={aiState.autoLlmTitle}
+                setAutoLlmTitle={aiState.setAutoLlmTitle}
+                titleModel={aiState.titleModel}
+                setTitleModel={aiState.setTitleModel}
+                agentProviderMap={aiState.agentProviderMap}
+                agentModelMap={aiState.agentModelMap}
             />
         </AITabErrorBoundary>
     );

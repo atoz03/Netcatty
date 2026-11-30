@@ -1500,6 +1500,9 @@ const TerminalLayerInner: React.FC<TerminalLayerProps> = ({
     if (!shouldProbeCommandCwd({
       restoreTerminalCwd,
       visibleSftpHost,
+      latestVisibleSftpHost: visibleSftpHost
+        ? hostsRef.current.find((host) => host.id === visibleSftpHost.id)
+        : undefined,
       sessionHost,
       globalSftpFollowTerminalCwd: sftpFollowTerminalCwdRef.current,
       restrictExtraSshChannels: hostRestrictsExtraSshChannels(sessionHost),

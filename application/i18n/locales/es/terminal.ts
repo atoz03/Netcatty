@@ -16,6 +16,7 @@ export const esTerminalMessages: Messages = {
   'terminal.directory.cmdIntegrationUnavailable': 'Esperando el directorio de la sesión original del símbolo del sistema.',
   'terminal.directory.gitBashIntegrationUnavailable': 'Esperando un directorio accesible de la sesión original de Git Bash.',
   'terminal.directory.wslIntegrationUnavailable': 'Esperando una sesión de Bash inactiva en la distribución WSL seleccionada.',
+  'terminal.directory.cygwinIntegrationUnavailable': 'Esperando que Bash de Cygwin vuelva a un indicador inactivo.',
   'terminal.directory.nonFilesystem': 'La ubicación actual de PowerShell no es un directorio del sistema de archivos.',
   'terminal.directory.accessDenied': 'Permiso denegado al listar este directorio.',
   'terminal.directory.busy': 'Espera a que el prompt esté vacío.',
@@ -619,6 +620,10 @@ export const esTerminalMessages: Messages = {
   'keychain.export.scriptPlaceholder': 'Script de exportación...',
   'keychain.export.missingCredentials':
     'El host no tiene contraseña ni clave guardadas. Primero agrega credenciales de contraseña al host.',
+  'keychain.export.missingPublicKey':
+    'Esta clave no tiene clave pública. Ábrela en Editar, pega la clave pública y vuelve a intentar Exportar y adjuntar.',
+  'keychain.export.missingPublicKeyNote':
+    'Esta clave no tiene clave pública. Pégala en el editor de claves antes de exportar.',
   'keychain.export.successTitle': 'Exportación exitosa',
   'keychain.export.successMessage': 'Clave pública exportada y adjuntada a {host}',
   'keychain.export.failedTitle': 'Falló la exportación',
@@ -697,6 +702,7 @@ export const esTerminalMessages: Messages = {
   'tabs.logPrefix': 'Registro:',
   'tabs.logLocal': 'Local',
   'tabs.copyTab': 'Copiar pestaña',
+  'tabs.addSessionToWorkspace': 'Añadir sesión al espacio de trabajo',
   'tabs.duplicateSession': 'Duplicar sesión',
   'tabs.copyTabToNewWindow': 'Copiar pestaña a una nueva ventana',
   'tabs.copyTabToNewWindowFailed': 'No se pudo abrir la pestaña en una nueva ventana',

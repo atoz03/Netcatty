@@ -11,7 +11,7 @@ test('ordinary React view renders data updates and responds to its own forwarded
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === 'window' ? dom.window : dom.window[key as keyof typeof dom.window] });
   }
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, writable: true, value: true });
-  const { default: React, act, useState } = await import('react');
+  const { act, useState } = await import('react');
   const { registerHostReactView } = await import('./hostReact.js');
   let receive: (value: JsonValue) => void = () => {};
   const messages: Array<Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>> = [];
@@ -573,7 +573,6 @@ test('PluginBiChart serializes props and forwards datumClick, exportSvg, exportP
     postMessage() {},
     getState: async () => undefined,
     setState: async () => {},
-    setBadge: async () => {},
   };
 
   const received: Record<string, unknown> = {};
@@ -647,6 +646,509 @@ test('registerHostReactView still completes initial loading for components that 
     await act(async () => { registration.dispose(); });
     for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('hostDom dispatches pointer drag, pan, cancel, and wheel zoom events into a React graph fixture', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLFormElement', 'Node', 'MutationObserver', 'Event', 'MouseEvent', 'WheelEvent', 'CustomEvent']) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === 'window' ? dom.window : dom.window[key as keyof typeof dom.window] });
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, writable: true, value: true });
+
+  const { act, useEffect, useRef, useState } = await import('react');
+  const { remoteId } = await import('@remote-dom/core/elements');
+  const { registerHostReactView } = await import('./hostReact.js');
+
+  let receive: (value: JsonValue) => void = () => {};
+  const messages: Array<Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>> = [];
+  const views = {
+    onDidReceiveMessage(_id: string, listener: (value: JsonValue) => void) { receive = listener; return { dispose() {} }; },
+    postMessage(_id: string, value: JsonValue) { messages.push(value as unknown as Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>); },
+    getState: async () => undefined,
+    setState: async () => {},
+    setBadge: async () => {},
+  };
+
+  const log: Array<Record<string, unknown>> = [];
+
+  function GraphFixture() {
+    const stageRef = useRef<HTMLDivElement | null>(null);
+    const [nodeA, setNodeA] = useState({ x: 100, y: 100 });
+    const nodeB = { x: 300, y: 100 };
+    const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
+    const [showHandle, setShowHandle] = useState(true);
+    const dragRef = useRef<
+      | { kind: 'node'; pointerId: number; startX: number; startY: number; originX: number; originY: number }
+      | { kind: 'pan'; pointerId: number; startX: number; startY: number; originX: number; originY: number }
+      | null
+    >(null);
+
+    useEffect(() => {
+      const el = stageRef.current;
+      if (!el) return;
+      const onWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        log.push({
+          type: 'wheel',
+          clientX: event.clientX,
+          clientY: event.clientY,
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          ctrlKey: event.ctrlKey,
+        });
+        setViewport((prev) => ({
+          ...prev,
+          zoom: Math.round(prev.zoom * (event.deltaY < 0 ? 1.25 : 0.8) * 100) / 100,
+        }));
+      };
+      el.addEventListener('wheel', onWheel, { passive: false });
+      return () => el.removeEventListener('wheel', onWheel);
+    }, []);
+
+    const dx = nodeB.x - nodeA.x;
+    const dy = nodeB.y - nodeA.y;
+    const edgeLength = Math.round(Math.hypot(dx, dy));
+    const edgeAngle = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+
+    return (
+      <div
+        id="graph-stage"
+        ref={stageRef}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          log.push({ type: 'stage-down', pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, buttons: e.buttons });
+          dragRef.current = { kind: 'pan', pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, originX: viewport.x, originY: viewport.y };
+        }}
+        onPointerMove={(e) => {
+          const drag = dragRef.current;
+          if (!drag || drag.pointerId !== e.pointerId) return;
+          log.push({ type: 'move', pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey });
+          if (drag.kind === 'node') {
+            setNodeA({ x: drag.originX + (e.clientX - drag.startX), y: drag.originY + (e.clientY - drag.startY) });
+          } else {
+            setViewport((prev) => ({ ...prev, x: drag.originX + (e.clientX - drag.startX), y: drag.originY + (e.clientY - drag.startY) }));
+          }
+        }}
+        onPointerUp={(e) => {
+          if (dragRef.current?.pointerId === e.pointerId) {
+            log.push({ type: 'up', pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY });
+            dragRef.current = null;
+          }
+        }}
+        onPointerCancel={(e) => {
+          if (dragRef.current?.pointerId === e.pointerId) {
+            log.push({ type: 'cancel', pointerId: e.pointerId });
+            dragRef.current = null;
+          }
+        }}
+      >
+        <div id="graph-world" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
+          <div
+            id="edge-ab"
+            style={{ width: `${edgeLength}px`, transform: `translate(${nodeA.x}px, ${nodeA.y}px) rotate(${edgeAngle}deg)` }}
+          />
+          <button
+            id="node-a"
+            type="button"
+            style={{ transform: `translate(${nodeA.x}px, ${nodeA.y}px)` }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              log.push({ type: 'node-down', pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, button: e.button, buttons: e.buttons });
+              dragRef.current = { kind: 'node', pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, originX: nodeA.x, originY: nodeA.y };
+            }}
+          >
+            Node A
+          </button>
+          {showHandle && (
+            <button
+              id="ephemeral-handle"
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                dragRef.current = { kind: 'node', pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, originX: nodeA.x, originY: nodeA.y };
+                setShowHandle(false);
+              }}
+            >
+              Handle
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const registration = registerHostReactView(views, 'com.example.graph', () => <GraphFixture />);
+  try {
+    await act(async () => {
+      receive({ kind: 'host-ui.open', instanceId: 'graph-1' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const stage = document.getElementById('graph-stage')!;
+    const world = document.getElementById('graph-world')!;
+    const edge = document.getElementById('edge-ab')!;
+    const nodeAEl = document.getElementById('node-a')!;
+    const ephemeralHandle = document.getElementById('ephemeral-handle')!;
+    assert.equal(nodeAEl.style.transform, 'translate(100px, 100px)');
+    assert.equal(edge.style.width, '200px');
+
+    // 1. Node drag: node moves by (+60, +80) and incident edge recomputes length and start transform
+    const nodeAId = remoteId(nodeAEl);
+    await act(async () => {
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 1, type: 'pointerdown', nodeId: nodeAId, x: 100, y: 100, pointerId: 4, button: 0, buttons: 1, pointerType: 'mouse' } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 2, type: 'pointermove', nodeId: nodeAId, x: 160, y: 180, pointerId: 4, button: -1, buttons: 1, shiftKey: true } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 3, type: 'pointerup', nodeId: nodeAId, x: 160, y: 180, pointerId: 4, button: 0, buttons: 0 } });
+      // Subsequent move after pointerup must not drag the node further
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 4, type: 'pointermove', nodeId: nodeAId, x: 260, y: 260, pointerId: 4, button: -1, buttons: 0 } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    assert.equal(nodeAEl.style.transform, 'translate(160px, 180px)', 'node transform must move by pointer delta');
+    const expectedLen = Math.round(Math.hypot(300 - 160, 100 - 180));
+    const expectedAngle = Math.round((Math.atan2(100 - 180, 300 - 160) * 180) / Math.PI);
+    assert.equal(edge.style.width, `${expectedLen}px`, 'incident edge length must follow dragged node');
+    assert.equal(edge.style.transform, `translate(160px, 180px) rotate(${expectedAngle}deg)`, 'incident edge origin/angle must follow dragged node');
+    assert.deepEqual(log.slice(0, 3), [
+      { type: 'node-down', pointerId: 4, clientX: 100, clientY: 100, button: 0, buttons: 1 },
+      { type: 'move', pointerId: 4, clientX: 160, clientY: 180, shiftKey: true },
+      { type: 'up', pointerId: 4, clientX: 160, clientY: 180 },
+    ]);
+    assert.equal(messages.at(-1)?.acknowledgedEvent, 4);
+
+    // 2. Stage pan + pointercancel + wheel zoom
+    const stageId = remoteId(stage);
+    await act(async () => {
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 5, type: 'pointerdown', nodeId: stageId, x: 200, y: 200, pointerId: 5, button: 0, buttons: 1 } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 6, type: 'pointermove', nodeId: stageId, x: 245, y: 175, pointerId: 5, button: -1, buttons: 1 } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 7, type: 'pointercancel', nodeId: stageId, x: 245, y: 175, pointerId: 5, button: -1, buttons: 0 } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 8, type: 'wheel', nodeId: stageId, x: 210, y: 140, deltaX: 5, deltaY: -120, deltaMode: 0, ctrlKey: true } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    assert.equal(world.style.transform, 'translate(45px, -25px) scale(1.25)', 'stage pan and wheel zoom must update viewport transform');
+    assert.deepEqual(log.at(-1), {
+      type: 'wheel',
+      clientX: 210,
+      clientY: 140,
+      deltaX: 5,
+      deltaY: -120,
+      deltaMode: 0,
+      ctrlKey: true,
+    });
+    assert.equal(log.some((entry) => entry.type === 'cancel' && entry.pointerId === 5), true);
+
+    // 3. Unmounting the originating pointerdown node mid-gesture still delivers pointermove/pointerup to surviving ancestors
+    const handleId = remoteId(ephemeralHandle);
+    await act(async () => {
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 9, type: 'pointerdown', nodeId: handleId, x: 10, y: 10, pointerId: 6, button: 0, buttons: 1 } });
+    });
+    assert.equal(document.getElementById('ephemeral-handle'), null, 'ephemeral handle unmounted on pointerdown');
+    await act(async () => {
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 10, type: 'pointermove', nodeId: handleId, x: 35, y: 20, pointerId: 6, button: -1, buttons: 1 } });
+      receive({ kind: 'host-ui.event', instanceId: 'graph-1', event: { eventId: 11, type: 'pointerup', nodeId: handleId, x: 35, y: 20, pointerId: 6, button: 0, buttons: 0 } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.equal(nodeAEl.style.transform, 'translate(185px, 190px)', 'pointermove after target unmount must still bubble to surviving stage');
+    assert.equal(log.some((entry) => entry.type === 'up' && entry.pointerId === 6), true, 'pointerup after target unmount must terminate drag cleanly');
+
+    await act(async () => { receive({ kind: 'host-ui.close', instanceId: 'graph-1' }); });
+  } finally {
+    await act(async () => { registration.dispose(); });
+    for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('registerHostReactView ignores host-ui.activate without remounting or dropping the mounted view', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLFormElement', 'Node', 'MutationObserver', 'Event', 'MouseEvent']) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === 'window' ? dom.window : dom.window[key as keyof typeof dom.window] });
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, writable: true, value: true });
+  const { act, useEffect, useState } = await import('react');
+  const { registerHostReactView } = await import('./hostReact.js');
+
+  const listeners = new Set<(value: JsonValue) => void>();
+  const messages: Array<Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>> = [];
+  const views = {
+    onDidReceiveMessage(_id: string, listener: (value: JsonValue) => void) {
+      listeners.add(listener);
+      return { dispose() { listeners.delete(listener); } };
+    },
+    postMessage(_id: string, value: JsonValue) {
+      messages.push(value as unknown as Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>);
+    },
+    getState: async () => undefined,
+    setState: async () => {},
+    setBadge: async () => {},
+    open: async () => ({ opened: true, focused: true }),
+  };
+  const deliver = (value: JsonValue) => { for (const listener of listeners) listener(value); };
+
+  let mountCount = 0;
+  let unmountCount = 0;
+  const activatedPayloads: JsonValue[] = [];
+  const pluginListener = views.onDidReceiveMessage('com.example.workbench', (msg) => {
+    if (msg && typeof msg === 'object' && !Array.isArray(msg) && msg.kind === 'host-ui.activate') {
+      activatedPayloads.push(msg);
+    }
+  });
+
+  function Workbench() {
+    const [count] = useState(() => ++mountCount);
+    useEffect(() => () => { unmountCount += 1; }, []);
+    return <div id="workbench-root">Mount #{count}</div>;
+  }
+
+  const registration = registerHostReactView(views, 'com.example.workbench', () => <Workbench />);
+  try {
+    await act(async () => {
+      deliver({ kind: 'host-ui.open', instanceId: 'wb-1' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.equal(mountCount, 1);
+    assert.equal(unmountCount, 0);
+    assert.equal(document.querySelectorAll('#workbench-root').length, 1);
+    assert.equal(document.getElementById('workbench-root')?.textContent, 'Mount #1');
+
+    // Sending host-ui.activate must neither remount nor drop the existing view.
+    await act(async () => {
+      deliver({ kind: 'host-ui.activate', instanceId: 'wb-1', params: { connectionId: 'db-42' } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.equal(mountCount, 1, 'host-ui.activate must not remount the view');
+    assert.equal(unmountCount, 0, 'host-ui.activate must not unmount the view');
+    assert.equal(document.querySelectorAll('#workbench-root').length, 1, 'host-ui.activate must not create a second instance');
+    assert.deepEqual(activatedPayloads, [{ kind: 'host-ui.activate', instanceId: 'wb-1', params: { connectionId: 'db-42' } }]);
+
+    await act(async () => { deliver({ kind: 'host-ui.close', instanceId: 'wb-1' }); });
+    assert.equal(unmountCount, 1);
+  } finally {
+    pluginListener.dispose();
+    await act(async () => { registration.dispose(); });
+    for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('registerHostReactView keeps host remote tree valid when keyed siblings reorder in a single commit', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLFormElement', 'Node', 'MutationObserver', 'Event', 'MouseEvent']) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === 'window' ? dom.window : dom.window[key as keyof typeof dom.window] });
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, writable: true, value: true });
+
+  const { act, useState } = await import('react');
+  const { registerHostReactView } = await import('./hostReact.js');
+  const { createPluginRemoteTree } = await import('../../../application/state/pluginRemoteTree.js');
+
+  const staged = createPluginRemoteTree();
+  let latestTree = staged.snapshot();
+  let receive: (value: JsonValue) => void = () => {};
+  const views = {
+    onDidReceiveMessage(_id: string, listener: (value: JsonValue) => void) { receive = listener; return { dispose() {} }; },
+    postMessage(_id: string, value: JsonValue) {
+      const msg = value as unknown as Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>;
+      if (msg.kind === 'host-ui.update') {
+        latestTree = staged.apply(msg.mutations);
+      }
+    },
+    getState: async () => undefined,
+    setState: async () => {},
+  };
+
+  let setOrder!: (next: string[]) => void;
+  let setSplit!: (moved: boolean) => void;
+  function ReorderableList() {
+    const [order, updateOrder] = useState(['1', '3', '2']);
+    const [moved, updateMoved] = useState(false);
+    setOrder = updateOrder;
+    setSplit = updateMoved;
+    return (
+      <div>
+        <div id="menu-list">
+          {order.map((label) => (
+            <button key={label} type="button">
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div id="box-a">{!moved ? <span key="x" id="mover">moved</span> : null}</div>
+        <div id="box-b">{moved ? <span key="x" id="mover">moved</span> : null}</div>
+      </div>
+    );
+  }
+
+  const registration = registerHostReactView(views, 'com.example.reorder', () => <ReorderableList />);
+  const collectTexts = (node: unknown): string[] => {
+    if (!node || typeof node !== 'object') return [];
+    const n = node as { type?: number; data?: string; children?: unknown[] };
+    if (n.type === 3) return [n.data ?? ''];
+    return (n.children ?? []).flatMap(collectTexts);
+  };
+  const findMenuTexts = () => {
+    const root = JSON.stringify(latestTree);
+    const match = root.match(/"id":"[^"]*","type":1,"element":"div","attributes":\{"id":"menu-list"\}[^]*/);
+    assert.ok(match, 'menu-list must exist');
+    const walk = (n: unknown): unknown => {
+      if (!n || typeof n !== 'object') return null;
+      const el = n as { element?: string; attributes?: Record<string, string>; children?: unknown[] };
+      if (el.element === 'div' && el.attributes?.id === 'menu-list') return el;
+      for (const c of el.children ?? []) {
+        const hit = walk(c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return collectTexts(walk(latestTree));
+  };
+
+  try {
+    await act(async () => {
+      receive({ kind: 'host-ui.open', instanceId: 'reorder-1' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.deepEqual(findMenuTexts(), ['1', '3', '2']);
+
+    // Reverse / reorder 3 keyed siblings in a single React commit (exact Issue #6 Distinct list scenario)
+    await act(async () => {
+      setOrder(['2', '3', '1']);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.deepEqual(findMenuTexts(), ['2', '3', '1']);
+
+    await act(async () => {
+      setOrder(['3', '1', '2']);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.deepEqual(findMenuTexts(), ['3', '1', '2']);
+
+    // Cross-parent reparenting + sibling reorder in the same commit
+    await act(async () => {
+      setOrder(['1', '2', '3']);
+      setSplit(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.deepEqual(findMenuTexts(), ['1', '2', '3']);
+    assert.equal(staged.isFailed(), false);
+
+    await act(async () => { receive({ kind: 'host-ui.close', instanceId: 'reorder-1' }); });
+  } finally {
+    await act(async () => { registration.dispose(); });
+    for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('hostDom reconciles physical DOM moves across parents, newly created wrappers, and 5-child permutations cleanly', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLFormElement', 'Node', 'MutationObserver', 'Event', 'MouseEvent']) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: key === 'window' ? dom.window : dom.window[key as keyof typeof dom.window] });
+  }
+
+  const { registerHostDomView } = await import('./hostDom.js');
+  const { createPluginRemoteTree } = await import('../../../application/state/pluginRemoteTree.js');
+  const staged = createPluginRemoteTree();
+  let latestTree = staged.snapshot();
+  let receive: (value: JsonValue) => void = () => {};
+  const views = {
+    onDidReceiveMessage(_id: string, listener: (value: JsonValue) => void) { receive = listener; return { dispose() {} }; },
+    postMessage(_id: string, value: JsonValue) {
+      const msg = value as unknown as Extract<HostDrawnViewMessage, { kind: 'host-ui.update' }>;
+      if (msg.kind === 'host-ui.update') latestTree = staged.apply(msg.mutations);
+    },
+    getState: async () => undefined,
+    setState: async () => {},
+  };
+
+  let boxA!: HTMLDivElement;
+  let boxB!: HTMLDivElement;
+  let list!: HTMLDivElement;
+  let items: HTMLSpanElement[] = [];
+  const registration = registerHostDomView(views, 'com.example.dommove', (container) => {
+    boxA = document.createElement('div');
+    boxA.id = 'box-a';
+    boxB = document.createElement('div');
+    boxB.id = 'box-b';
+    list = document.createElement('div');
+    list.id = 'list';
+    items = ['a', 'b', 'c', 'd', 'e'].map((label) => {
+      const span = document.createElement('span');
+      span.setAttribute('data-k', label);
+      span.textContent = label;
+      list.appendChild(span);
+      return span;
+    });
+    const mover = document.createElement('p');
+    mover.id = 'mover';
+    mover.setAttribute('title', 'before');
+    mover.textContent = 'initial';
+    boxA.appendChild(mover);
+    container.append(boxA, boxB, list);
+  });
+
+  const textsInside = (id: string): string[] => {
+    const walk = (n: unknown): unknown => {
+      if (!n || typeof n !== 'object') return null;
+      const el = n as { attributes?: Record<string, string>; children?: unknown[] };
+      if (el.attributes?.id === id) return el;
+      for (const c of el.children ?? []) {
+        const hit = walk(c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const collect = (n: unknown): string[] => {
+      if (!n || typeof n !== 'object') return [];
+      const x = n as { type?: number; data?: string; children?: unknown[] };
+      return x.type === 3 ? [x.data ?? ''] : (x.children ?? []).flatMap(collect);
+    };
+    return collect(walk(latestTree));
+  };
+
+  try {
+    receive({ kind: 'host-ui.open', instanceId: 'dom-move-1' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(textsInside('list'), ['a', 'b', 'c', 'd', 'e']);
+    assert.deepEqual(textsInside('box-a'), ['initial']);
+
+    // Mutate attributes & text, move #mover into a newly created wrapper inside #box-b,
+    // and shuffle #list + insert a new element in one synchronous task.
+    const mover = boxA.querySelector('#mover')!;
+    mover.removeAttribute('title');
+    mover.setAttribute('data-state', 'moved');
+    mover.firstChild!.nodeValue = 'after';
+    const wrapper = document.createElement('section');
+    wrapper.appendChild(mover);
+    boxB.appendChild(wrapper);
+
+    const extra = document.createElement('span');
+    extra.textContent = 'f';
+    list.replaceChildren(items[4]!, extra, items[1]!, items[3]!, items[0]!);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(staged.isFailed(), false);
+    assert.deepEqual(textsInside('box-a'), []);
+    assert.deepEqual(textsInside('box-b'), ['after']);
+    assert.deepEqual(textsInside('list'), ['e', 'f', 'b', 'd', 'a']);
+  } finally {
+    registration.dispose();
+    for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
     dom.window.close();
   }
 });

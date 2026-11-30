@@ -16,6 +16,7 @@ export const enTerminalMessages: Messages = {
   'terminal.directory.cmdIntegrationUnavailable': 'Waiting for a directory report from the original Command Prompt session.',
   'terminal.directory.gitBashIntegrationUnavailable': 'Waiting for an accessible directory from the original Git Bash session.',
   'terminal.directory.wslIntegrationUnavailable': 'Waiting for an idle Bash session in the selected WSL distribution.',
+  'terminal.directory.cygwinIntegrationUnavailable': 'Waiting for Cygwin Bash to return to an idle prompt.',
   'terminal.directory.nonFilesystem': 'The current PowerShell location is not a filesystem directory.',
   'terminal.directory.busy': 'Wait for an empty shell prompt.',
   'terminal.directory.readFailed': 'Could not read this directory. Try refreshing.',
@@ -619,6 +620,10 @@ export const enTerminalMessages: Messages = {
   'keychain.export.scriptPlaceholder': 'Export script...',
   'keychain.export.missingCredentials':
     'Host has no saved password or key. Please add password credentials to the host first.',
+  'keychain.export.missingPublicKey':
+    'This key has no public key. Open Edit, paste the public key, then try Export and Attach again.',
+  'keychain.export.missingPublicKeyNote':
+    'This key has no public key. Paste it in the key editor before exporting.',
   'keychain.export.successTitle': 'Export Successful',
   'keychain.export.successMessage': 'Public key exported and attached to {host}',
   'keychain.export.failedTitle': 'Export Failed',
@@ -695,6 +700,7 @@ export const enTerminalMessages: Messages = {
   'tabs.logPrefix': 'Log:',
   'tabs.logLocal': 'Local',
   'tabs.copyTab': 'Copy Tab',
+  'tabs.addSessionToWorkspace': 'Add Session to Workspace',
   'tabs.duplicateSession': 'Duplicate Session',
   'tabs.copyTabToNewWindow': 'Copy Tab to New Window',
   'tabs.copyTabToNewWindowFailed': 'Failed to open tab in a new window',

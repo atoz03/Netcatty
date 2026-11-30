@@ -196,9 +196,26 @@ test("extended surface and widget events validate schema and bound detail payloa
   const f = fixture(); await open(f);
   await f.host.event("instance-1", { nodeId: "1", type: "contextmenu", x: 42, y: 84 }, f.sender);
   await f.host.event("instance-1", { nodeId: "1", type: "dblclick", x: 10, y: 20 }, f.sender);
+  await f.host.event("instance-1", { nodeId: "1", type: "pointerdown", x: 120, y: 80, pointerId: 1, button: 0, buttons: 1, pointerType: "mouse" }, f.sender);
+  await f.host.event("instance-1", { nodeId: "1", type: "pointermove", x: 165, y: 95, pointerId: 1, button: -1, buttons: 1, pointerType: "mouse", shiftKey: true }, f.sender);
+  await f.host.event("instance-1", { nodeId: "1", type: "pointerup", x: 165, y: 95, pointerId: 1, button: 0, buttons: 0, pointerType: "mouse" }, f.sender);
+  await f.host.event("instance-1", { nodeId: "1", type: "pointercancel", x: -10, y: 40, pointerId: 1, button: -1, buttons: 0 }, f.sender);
+  await f.host.event("instance-1", { nodeId: "1", type: "wheel", x: 200, y: 150, deltaX: 0, deltaY: -120.5, deltaMode: 0, ctrlKey: true }, f.sender);
+  assert.equal(f.notifications.at(-1)[2].message.event.type, "wheel");
+  assert.equal(f.notifications.at(-1)[2].message.event.deltaY, -120.5);
   await f.host.event("instance-1", { nodeId: "1", type: "scroll", scrollTop: 100, scrollLeft: 0, clientHeight: 400, clientWidth: 600 }, f.sender);
   await f.host.event("instance-1", { nodeId: "1", type: "widget", widgetEvent: "execute", detail: { value: "SELECT 1;", currentStatement: "SELECT 1" } }, f.sender);
   assert.equal(f.notifications.at(-1)[2].message.event.widgetEvent, "execute");
+  for (const invalid of [
+    { nodeId: "1", type: "pointerdown", pointerId: 1.5 },
+    { nodeId: "1", type: "pointerdown", button: -2 },
+    { nodeId: "1", type: "pointerdown", buttons: -1 },
+    { nodeId: "1", type: "pointerdown", pointerType: "stylus" },
+    { nodeId: "1", type: "wheel", deltaMode: 3 },
+    { nodeId: "1", type: "wheel", deltaY: -100, unknownField: true },
+  ]) {
+    await assert.rejects(f.host.event("instance-1", invalid, f.sender), /Invalid plugin view event/);
+  }
   await assert.rejects(
     f.host.event("instance-1", { nodeId: "1", type: "widget", widgetEvent: "change", detail: { value: "x".repeat(260 * 1024) } }, f.sender),
     /exceeds limits/,
@@ -221,4 +238,70 @@ test("transient resource decode failures are evicted so retries can succeed", as
   assert.equal(recovered.url, "data:image/png;base64,AAAA");
   assert.equal(calls, 2);
   await f.host.shutdown();
+});
+
+test("activateViewInstances delivers host-ui.activate to reused and newly created instances without changing host-ui.open", async () => {
+  // 1. Existing retained instance receives host-ui.activate with and without params
+  const f1 = fixture();
+  await open(f1);
+  assert.equal(f1.notifications.length, 1);
+  assert.equal(f1.notifications[0][2].message.kind, "host-ui.open");
+  assert.equal("params" in f1.notifications[0][2].message, false);
+
+  const reusedWithParams = await f1.host.activateViewInstances({
+    pluginId: "com.test.plugin",
+    viewId: "com.test.plugin.view",
+    sender: f1.sender,
+    hasParams: true,
+    params: { connectionId: "db-1" },
+  });
+  assert.deepEqual(reusedWithParams, { activated: 1 });
+  assert.deepEqual(f1.notifications.at(-1)[2], {
+    viewId: "com.test.plugin.view",
+    message: { kind: "host-ui.activate", instanceId: "instance-1", params: { connectionId: "db-1" } },
+  });
+
+  const reusedWithoutParams = await f1.host.activateViewInstances({
+    pluginId: "com.test.plugin",
+    viewId: "com.test.plugin.view",
+    sender: f1.sender,
+    hasParams: false,
+  });
+  assert.deepEqual(reusedWithoutParams, { activated: 1 });
+  assert.deepEqual(f1.notifications.at(-1)[2], {
+    viewId: "com.test.plugin.view",
+    message: { kind: "host-ui.activate", instanceId: "instance-1" },
+  });
+
+  // Wrong window sender receives 0 activations after bounded wait
+  const wrongWindow = await f1.host.activateViewInstances({
+    pluginId: "com.test.plugin",
+    viewId: "com.test.plugin.view",
+    sender: f1.other,
+    hasParams: false,
+    timeoutMs: 20,
+  });
+  assert.deepEqual(wrongWindow, { activated: 0 });
+  await f1.host.shutdown();
+
+  // 2. Newly created instance opened asynchronously receives host-ui.open followed by host-ui.activate
+  const f2 = fixture();
+  const pendingActivation = f2.host.activateViewInstances({
+    pluginId: "com.test.plugin",
+    viewId: "com.test.plugin.view",
+    sender: f2.sender,
+    hasParams: true,
+    params: { connectionId: "db-2" },
+    timeoutMs: 500,
+  });
+  setTimeout(() => { void open(f2); }, 15);
+  const freshResult = await pendingActivation;
+  assert.deepEqual(freshResult, { activated: 1 });
+  assert.equal(f2.notifications.length, 2);
+  assert.equal(f2.notifications[0][2].message.kind, "host-ui.open");
+  assert.deepEqual(f2.notifications[1][2], {
+    viewId: "com.test.plugin.view",
+    message: { kind: "host-ui.activate", instanceId: "instance-1", params: { connectionId: "db-2" } },
+  });
+  await f2.host.shutdown();
 });

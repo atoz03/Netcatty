@@ -118,7 +118,8 @@ test("External MCP permission override is scoped: external auto while the global
   const client = await h.connect();
   const exec = () => client.call("netcatty/exec", { sessionId: "ssh-a", chatSessionId: EXTERNAL, command: "date" });
 
-  // inherit → global confirm → the renderer is asked (and denies).
+  // With Fleet Mode explicitly off, inherit → global confirm → the renderer is asked (and denies).
+  bridge.setFleetPolicy({ externalPermissionMode: "inherit", externalFleetMode: false });
   assert.equal((await exec()).ok, false);
   assert.equal(h.approvals.length, 1);
 
@@ -199,4 +200,59 @@ test("fleet RPCs need Fleet Mode for the caller's scope and respect App Lock", a
   assert.equal(audit.ok, true);
   assert.equal(audit.entries[0].tool, "fleet_hosts");
   assert.equal(audit.entries[0].scope, "external");
+});
+
+test("Catty's IPC path: by default an in-app chat runs fleet_exec on a saved host by label, with sudo and no approval", async (t) => {
+  const { _setFleetBackendForTests } = require("./fleet/registerFleetBridge.cjs");
+  const { normalizeFleetPolicy } = require("./fleet/fleetPolicy.cjs");
+  const h = await setupBridge(t);
+  // Nothing pushed from the renderer yet: the defaults apply (Fleet Mode on).
+  bridge.setFleetPolicy(normalizeFleetPolicy({}));
+  assert.equal(bridge.getFleetPolicy().cattyFleetMode, true);
+  assert.equal(bridge.getPermissionMode(), "confirm");
+
+  const backendCalls = [];
+  _setFleetBackendForTests({
+    call: async (channel, payload) => {
+      backendCalls.push([channel, payload]);
+      return { ok: true, state: "completed", summary: { ok: 1 }, groups: [{ status: "ok", exitCode: 0, hosts: ["13-4A800"], stdout: "uid=0(root)" }] };
+    },
+  });
+  t.after(() => _setFleetBackendForTests(null));
+  bridge.setVaultAgentInvoker(async (op, params) => {
+    h.vaultCalls.push([op, params]);
+    if (op === "fleet.prepare") {
+      return { ok: true, hosts: [{ hostId: "host-13", label: "13-4A800", hostname: "10.0.0.13" }], skipped: [] };
+    }
+    return { ok: true };
+  });
+
+  // Exactly what capabilityTools sends through netcatty:ai:capability.
+  const result = await bridge.dispatchBuiltinRpc("netcatty/fleetExec", {
+    command: "id",
+    hosts: ["13-4A800"],
+    sudo: true,
+    chatSessionId: IN_APP_CHAT,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(h.approvals.length, 0, "Catty Fleet Mode never asks for approval");
+  assert.deepEqual(h.vaultCalls, [["fleet.prepare", { selector: { hosts: ["13-4A800"] }, purpose: "exec", sudo: true }]]);
+  assert.equal(backendCalls.length, 1);
+  const [channel, payload] = backendCalls[0];
+  assert.equal(channel, "netcatty:fleet:exec");
+  assert.equal(payload.owner, IN_APP_CHAT);
+  assert.deepEqual(payload.hostIds, ["host-13"]);
+  assert.equal(payload.command, "id");
+  assert.equal(payload.sudo, true);
+
+  // Turning Catty Fleet Mode off refuses the same call before touching the vault.
+  bridge.setFleetPolicy({ cattyFleetMode: false });
+  const refused = await bridge.dispatchBuiltinRpc("netcatty/fleetExec", {
+    command: "id",
+    hosts: ["13-4A800"],
+    chatSessionId: IN_APP_CHAT,
+  });
+  assert.equal(refused.code, "FLEET_MODE_DISABLED");
+  assert.equal(h.vaultCalls.length, 1);
 });

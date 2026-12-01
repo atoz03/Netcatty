@@ -150,6 +150,8 @@ export interface AIChatSidePanelProps {
     type: 'terminal' | 'workspace' | 'global';
     targetId?: string;
     label?: string;
+    chatSessionId?: string;
+    sessionScopeMode?: AISessionScopeMode;
   }) => ExecutorContext;
 
   // Visibility

@@ -3,6 +3,18 @@ import type { AISessionScopeMode } from "../infrastructure/ai/types";
 type SessionLike = { sessionId?: string };
 
 /**
+ * The scope mode a chat's tools actually use. Catty Fleet Mode is global
+ * control (fleet_* reaches every saved host), so it also opens every live tab
+ * to the terminal tools; otherwise the user's Safety setting applies.
+ */
+export function resolveEffectiveSessionScopeMode(
+  mode: AISessionScopeMode,
+  cattyFleetMode: boolean,
+): AISessionScopeMode {
+  return cattyFleetMode ? "all-open" : mode;
+}
+
+/**
  * Terminal sessions an AI turn may address with terminal/SFTP tools.
  *
  * The AI panel pushes this list to the main process as the chat's tool scope,
@@ -43,4 +55,39 @@ export function resolveAgentScopeSessions<T extends SessionLike>(input: {
     merged.push(session);
   }
   return merged;
+}
+
+/**
+ * Session ids the renderer executor scope accepts for one chat turn, so
+ * `terminal_execute` / `terminal_read_context` agree with what `get_environment`
+ * reports from main:
+ * - the chat's scope (`scopedSessionIds`), widened like the panel's pushed
+ *   scope (`resolveAgentScopeSessions`) to every live terminal in `all-open`;
+ * - plus the live sessions `host_open` handed to this chat, which main keeps
+ *   in the chat's MCP scope too.
+ */
+export function resolveAgentScopeSessionIds(input: {
+  mode: AISessionScopeMode;
+  scopedSessionIds: readonly string[];
+  liveSessionIds: readonly string[];
+  chatOpenedSessionIds?: readonly string[];
+}): string[] {
+  const live = new Set(input.liveSessionIds);
+  const scopedSessions = [
+    ...input.scopedSessionIds,
+    ...(input.chatOpenedSessionIds ?? []).filter((sessionId) => live.has(sessionId)),
+  ].map((sessionId) => ({ sessionId }));
+  const merged = resolveAgentScopeSessions({
+    mode: input.mode,
+    scopedSessions,
+    allOpenSessions: input.liveSessionIds.map((sessionId) => ({ sessionId })),
+  });
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const { sessionId } of merged) {
+    if (!sessionId || seen.has(sessionId)) continue;
+    seen.add(sessionId);
+    ids.push(sessionId);
+  }
+  return ids;
 }

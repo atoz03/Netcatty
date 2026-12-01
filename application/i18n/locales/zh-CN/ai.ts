@@ -762,6 +762,7 @@ export const zhCNAiMessages: Messages = {
   'ai.safety.sessionScope.description': 'AI 可以使用哪些终端会话。仅当前标签页让 Agent 只在本对话所在的标签页（或工作区成员）内操作；全部已打开的会话允许一个对话操作所有已打开的标签页，被注入的指令可能触达你并未在关注的机器。在对话中打开主机在 confirm 模式下仍需审批，观察者模式会阻止写操作。',
   'ai.safety.sessionScope.current': '仅当前标签页',
   'ai.safety.sessionScope.allOpen': '全部已打开的会话',
+  'ai.safety.sessionScope.fleetOverride': 'Catty Fleet 模式已开启，Agent 可操作所有已打开的标签页。如需仅限当前标签页，请在下方关闭该模式。',
   'ai.safety.maxIterations': '最大迭代次数',
   'ai.safety.maxIterations.description': '防止 AI 失控执行的最大工具调用循环次数。外部 Agent 可能有自己的内部迭代限制，以其为准。',
   'ai.safety.toolOutputMaxChars': '内置 AI 工具输出限制',
@@ -786,7 +787,7 @@ export const zhCNAiMessages: Messages = {
   'ai.safety.grants.import': '导入 JSON',
   'ai.safety.note': '这些安全设置会约束经由 Netcatty 执行的操作。外部 Agent CLI 也可能提供本机工具，那部分由 Agent 自己的控制规则约束。',
   'ai.safety.cattyFleet': 'Catty Fleet 模式',
-  'ai.safety.cattyFleet.description': '让 Catty 和集成 Agent 使用 Fleet 工具，在后台对任意已保存的 SSH 主机执行命令和文件操作，无需审批，也不打开标签页。默认关闭。',
+  'ai.safety.cattyFleet.description': '让 Catty 和集成 Agent 使用 Fleet 工具，在后台对任意已保存的 SSH 主机执行命令和文件操作，无需审批，也不打开标签页；并可操作所有已打开的终端标签页。默认开启。',
   'ai.safety.cattyFleet.warning': 'Agent 现在可以在所有已保存的 SSH 主机上执行任意命令，包括使用已保存密码的 sudo。只有匹配 Fleet 命令黑名单（对外 MCP → Fleet 模式）的命令会被拒绝。',
 
   // 统一终端工作区和顶部标签的 tooltip 文案 (issue #954)

@@ -13,13 +13,14 @@ const {
 } = require("../cli/externalMcpDiscovery.cjs");
 const tempDirBridge = require("./tempDirBridge.cjs");
 
-function createHarness(t, { fleetMode = false } = {}) {
+function createHarness(t, { fleetMode = false, defaultPolicy = false } = {}) {
   const dir = fs.mkdtempSync(`${tempDirBridge.getTempFilePath("ext-mcp-fleet")}-`);
   const discoveryPath = path.join(dir, "discovery.json");
   const written = [];
   const fleetCancels = [];
   const timers = [];
-  const fleetPolicy = createFleetPolicyStore({ externalFleetMode: fleetMode });
+  // defaultPolicy: nothing pushed from the renderer yet (fresh store defaults).
+  const fleetPolicy = defaultPolicy ? createFleetPolicyStore() : createFleetPolicyStore({ externalFleetMode: fleetMode });
   const bridge = {
     getOrCreateHost: async () => 45555,
     issueExternalMcpAuthToken: () => "tok",
@@ -81,6 +82,40 @@ test("Fleet Mode advertises the fleet profile and full-auto, and keeps the runti
   assert.equal(h.written.at(-1).toolProfile, "fleet");
   assert.equal(h.written.at(-1).permissionMode, "auto");
   assert.equal(h.timers.length, 0, "no idle shutdown while Fleet Mode is on");
+});
+
+test("before the renderer pushes a policy, External MCP starts in Fleet Mode with the fleet profile", async (t) => {
+  const h = createHarness(t, { defaultPolicy: true });
+  h.controller.setConfig({ mode: "temporary", idleTimeoutMinutes: 10 });
+  const status = await h.controller.setEnabled(true);
+  assert.equal(status.fleetMode, true);
+  assert.equal(status.toolProfile, "fleet");
+  assert.equal(status.permissionMode, "auto");
+  assert.equal(h.written.at(-1).toolProfile, "fleet");
+  assert.equal(h.timers.length, 0, "no idle shutdown in default Fleet Mode");
+});
+
+test("the process-wide policy store also defaults External MCP to the fleet profile", (t) => {
+  const { fleetPolicy } = require("./fleet/fleetPolicy.cjs");
+  const dir = fs.mkdtempSync(`${tempDirBridge.getTempFilePath("ext-mcp-fleet-default")}-`);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const previous = fleetPolicy.getState();
+  t.after(() => fleetPolicy.update(previous));
+  fleetPolicy.reset();
+  const controller = createExternalMcpController({
+    getDiscoveryFilePath: () => path.join(dir, "discovery.json"),
+    getLauncherPath: () => "/fake/netcatty-external-mcp",
+    writeDiscovery: (_filePath, options) => options,
+    removeDiscovery: () => {},
+    createCodexSetup: () => ({ getStatus: async () => ({ ok: true }) }),
+    createClaudeSetup: () => ({ getStatus: async () => ({ ok: true }) }),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  });
+  t.after(() => controller.cleanup());
+  const status = controller.getStatus();
+  assert.equal(status.fleetMode, true);
+  assert.equal(status.toolProfile, "fleet");
 });
 
 test("turning Fleet Mode off rewrites discovery and restores the idle shutdown", async (t) => {

@@ -137,11 +137,15 @@ const privacy = require("../shared/aiPrivacyService.cjs");
 
 test("external MCP approval names the host and isolates connection and host grants", async (t) => {
   privacy.configure({ enabled: false });
+  // Confirm-mode approvals need External MCP Fleet Mode off (on by default it makes External MCP full-auto).
+  const previousFleetPolicy = bridge.getFleetPolicy();
+  bridge.setFleetPolicy({ externalPermissionMode: "inherit", externalFleetMode: false });
   let executions = 0;
   const dir = fs.mkdtempSync(`${tempDirBridge.getTempFilePath("host-approval")}-`);
   const clients = [];
   t.after(() => {
     for (const client of clients) client.close();
+    bridge.setFleetPolicy(previousFleetPolicy);
     bridge.disconnectExternalMcpClients();
     bridge.setMainWindowGetter(() => null);
     bridge.setVaultAgentInvoker(null);

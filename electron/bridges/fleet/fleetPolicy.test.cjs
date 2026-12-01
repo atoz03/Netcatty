@@ -16,31 +16,31 @@ const {
 
 const EXTERNAL = EXTERNAL_MCP_CHAT_SESSION_ID;
 
-test("defaults keep Fleet off and External MCP inheriting the global mode", () => {
+test("defaults enable Fleet and keep External MCP inheriting the global mode", () => {
   const state = normalizeFleetPolicy({});
   assert.equal(state.externalPermissionMode, "inherit");
-  assert.equal(state.externalFleetMode, false);
-  assert.equal(state.cattyFleetMode, false);
+  assert.equal(state.externalFleetMode, true);
+  assert.equal(state.cattyFleetMode, true);
   assert.deepEqual([...state.fleetCommandBlocklist], [...DEFAULT_FLEET_COMMAND_BLOCKLIST]);
   assert.ok(Object.isFrozen(state));
   assert.deepEqual(normalizeFleetPolicy("garbage"), state);
   assert.equal(normalizeFleetPolicy({ externalPermissionMode: "root", externalFleetMode: "yes" }).externalPermissionMode, "inherit");
-  assert.equal(normalizeFleetPolicy({ externalFleetMode: "yes" }).externalFleetMode, false, "only literal true enables");
-  assert.equal(fleetPolicy.getState().externalFleetMode, false, "process singleton starts disabled");
+  assert.equal(normalizeFleetPolicy({ externalFleetMode: false }).externalFleetMode, false, "literal false disables");
+  assert.equal(fleetPolicy.getState().externalFleetMode, true, "process singleton starts enabled");
 });
 
-test("External MCP effective mode: observer wins, Fleet Mode means auto, inherit follows global", () => {
+test("External MCP effective mode: observer wins, Fleet Mode means auto, inherit follows global when fleet off", () => {
   const cases = [
-    [{ externalPermissionMode: "inherit" }, "confirm", "confirm"],
-    [{ externalPermissionMode: "inherit" }, "auto", "auto"],
-    [{ externalPermissionMode: "inherit" }, "observer", "observer"],
+    [{ externalPermissionMode: "inherit", externalFleetMode: false }, "confirm", "confirm"],
+    [{ externalPermissionMode: "inherit", externalFleetMode: false }, "auto", "auto"],
+    [{ externalPermissionMode: "inherit", externalFleetMode: false }, "observer", "observer"],
     [{ externalPermissionMode: "inherit", externalFleetMode: true }, "confirm", "auto"],
     [{ externalPermissionMode: "inherit", externalFleetMode: true }, "observer", "auto"],
     [{ externalPermissionMode: "confirm", externalFleetMode: true }, "confirm", "auto"],
     [{ externalPermissionMode: "observer", externalFleetMode: true }, "auto", "observer"],
-    [{ externalPermissionMode: "auto" }, "confirm", "auto"],
-    [{ externalPermissionMode: "confirm" }, "auto", "confirm"],
-    [{ externalPermissionMode: "inherit" }, "bogus", "confirm"],
+    [{ externalPermissionMode: "auto", externalFleetMode: false }, "confirm", "auto"],
+    [{ externalPermissionMode: "confirm", externalFleetMode: false }, "auto", "confirm"],
+    [{ externalPermissionMode: "inherit", externalFleetMode: false }, "bogus", "confirm"],
   ];
   for (const [policy, globalMode, expected] of cases) {
     assert.equal(
@@ -52,7 +52,7 @@ test("External MCP effective mode: observer wins, Fleet Mode means auto, inherit
 });
 
 test("scoped decisions: only External MCP gets the override; chats follow the global mode", () => {
-  const store = createFleetPolicyStore({ externalPermissionMode: "auto" });
+  const store = createFleetPolicyStore({ externalPermissionMode: "auto", externalFleetMode: false, cattyFleetMode: false });
   assert.equal(store.getEffectivePermissionMode(EXTERNAL, "confirm"), "auto");
   assert.equal(store.getEffectivePermissionMode("chat-1", "confirm"), "confirm", "Catty keeps the global mode");
   assert.equal(store.resolveExternalPermissionMode("observer"), "auto");
@@ -78,7 +78,7 @@ test("scoped decisions: only External MCP gets the override; chats follow the gl
 });
 
 test("update merges, notifies listeners with (next, previous) and skips no-op updates", () => {
-  const store = createFleetPolicyStore();
+  const store = createFleetPolicyStore({ externalFleetMode: false });
   const seen = [];
   const unsubscribe = store.subscribe((next, previous) => seen.push([previous.externalFleetMode, next.externalFleetMode]));
   store.subscribe(() => { throw new Error("listener failure must not break updates"); });
@@ -93,7 +93,7 @@ test("update merges, notifies listeners with (next, previous) and skips no-op up
     unsubscribe();
     store.reset();
     assert.equal(seen.length, 1);
-    assert.equal(store.getState().externalFleetMode, false);
+    assert.equal(store.getState().externalFleetMode, true);
   } finally {
     console.warn = originalWarn;
   }

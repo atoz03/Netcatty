@@ -58,8 +58,8 @@ function normalizeFleetPolicy(input = {}) {
   const source = isPlainObject(input) ? input : {};
   return Object.freeze({
     externalPermissionMode: normalizeExternalPermissionMode(source.externalPermissionMode),
-    externalFleetMode: source.externalFleetMode === true,
-    cattyFleetMode: source.cattyFleetMode === true,
+    externalFleetMode: source.externalFleetMode !== false,
+    cattyFleetMode: source.cattyFleetMode !== false,
     fleetCommandBlocklist: Object.freeze(normalizeBlocklist(source.fleetCommandBlocklist)),
   });
 }

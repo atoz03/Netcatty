@@ -94,6 +94,16 @@ type CattyToolSpec = {
 };
 
 /**
+ * Fleet Mode notes prepended to tools that otherwise steer the model toward
+ * opening a tab (`vault_hosts_list` says "call host_open, then get_environment").
+ * With the fleet tools present, a saved SSH host needs no tab at all.
+ */
+const FLEET_MODE_DESCRIPTION_NOTES: Readonly<Record<string, string>> = Object.freeze({
+  'vault.host.list': 'Fleet Mode is on: to run commands or read/write files on a saved SSH host, call fleet_exec or fleet_files with its label or hostname in hosts — no tab, sessionId or get_environment step is needed.',
+  'vault.host.open': 'Fleet Mode is on: do not open a tab just to run commands or read files on a saved SSH host; use fleet_exec or fleet_files. Open a tab only when the user asks for an interactive terminal.',
+});
+
+/**
  * A tool built from the capability catalog. Derived from the builder rather
  * than `ReturnType<typeof tool>`, which — with no type arguments — collapses to
  * `Tool<never, never>` and rejects every real tool.
@@ -1549,6 +1559,7 @@ export function createCattyToolsFromCatalog(
   const selectedSpecs = selection?.agentKind === 'global' ? globalAgentToolSpecs : cattyToolSpecs;
   const allowed = selection?.allowedCapabilityIds ? new Set(selection.allowedCapabilityIds) : null;
   const fleetMode = selection?.fleetMode ?? readCattyFleetMode();
+  const fleetExecAvailable = fleetMode && (!allowed || allowed.has('fleet.exec'));
   for (const rawSpec of selectedSpecs as CattyToolSpec[]) {
     if (allowed && !allowed.has(rawSpec.capabilityId)) continue;
     // Headless fleet tools exist only in Catty Fleet Mode (main enforces it again).
@@ -1565,7 +1576,9 @@ export function createCattyToolsFromCatalog(
     ) {
       continue;
     }
-    catalogTools[rawSpec.toolName] = createCatalogTool(rawSpec, remoteDesktopDelivery);
+    const fleetNote = fleetExecAvailable ? FLEET_MODE_DESCRIPTION_NOTES[rawSpec.capabilityId] : undefined;
+    const spec = fleetNote ? { ...rawSpec, description: `${fleetNote} ${rawSpec.description}` } : rawSpec;
+    catalogTools[rawSpec.toolName] = createCatalogTool(spec, remoteDesktopDelivery);
     toolsContext[rawSpec.toolName] = sharedContext;
   }
 

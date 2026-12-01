@@ -144,25 +144,25 @@ test('blocklist editor keeps a half-typed regex as a draft and saves only valid 
   }
 });
 
-test('External MCP Fleet Mode toggle saves, warns, and reports after main has the policy', async () => {
+test('External MCP Fleet Mode toggle defaults on, toggles off/on, warns, and reports after main has the policy', async () => {
   let policyChanged = 0;
   const view = await render(<ExternalMcpFleetSection onPolicyChanged={() => { policyChanged += 1; }} />);
   try {
     const toggle = view.container.querySelector('[role="switch"]');
     assert.ok(toggle, 'fleet mode switch');
-    assert.equal(toggle.getAttribute('aria-checked'), 'false');
-    assert.ok(!view.container.querySelector('[data-testid="external-mcp-fleet-warning"]'));
-
-    await click(toggle);
-    assert.equal(dom.window.localStorage.getItem(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE), 'true');
     assert.equal(toggle.getAttribute('aria-checked'), 'true');
     assert.ok(view.container.querySelector('[data-testid="external-mcp-fleet-warning"]'));
+
+    await click(toggle);
+    assert.equal(dom.window.localStorage.getItem(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE), 'false');
+    assert.equal(toggle.getAttribute('aria-checked'), 'false');
+    assert.ok(!view.container.querySelector('[data-testid="external-mcp-fleet-warning"]'));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     assert.equal(policyChanged, 1);
-    assert.equal(pushedPolicies.at(-1)?.externalFleetMode, true);
-    assert.equal(pushedPolicies.at(-1)?.cattyFleetMode, false);
+    assert.equal(pushedPolicies.at(-1)?.externalFleetMode, false);
+    assert.equal(pushedPolicies.at(-1)?.cattyFleetMode, true);
   } finally {
     await view.unmount();
   }
@@ -186,19 +186,20 @@ test('Stop all fleet operations reports the counts or the failure', async () => 
   }
 });
 
-test('Catty Fleet Mode toggle defaults off and shows its warning when on', async () => {
+test('Catty Fleet Mode toggle defaults on and toggles off cleanly', async () => {
   const view = await render(<CattyFleetModeCard />);
   try {
     const toggle = view.container.querySelector('[role="switch"]');
     assert.ok(toggle, 'catty fleet switch');
-    assert.equal(toggle.getAttribute('aria-checked'), 'false');
-    await click(toggle);
-    assert.equal(dom.window.localStorage.getItem(STORAGE_KEY_AI_CATTY_FLEET_MODE), 'true');
+    assert.equal(toggle.getAttribute('aria-checked'), 'true');
     assert.ok(view.container.querySelector('[data-testid="catty-fleet-warning"]'));
+    await click(toggle);
+    assert.equal(dom.window.localStorage.getItem(STORAGE_KEY_AI_CATTY_FLEET_MODE), 'false');
+    assert.ok(!view.container.querySelector('[data-testid="catty-fleet-warning"]'));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    assert.equal(pushedPolicies.at(-1)?.cattyFleetMode, true);
+    assert.equal(pushedPolicies.at(-1)?.cattyFleetMode, false);
   } finally {
     await view.unmount();
   }

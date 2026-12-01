@@ -2586,7 +2586,7 @@
     "toolName": "fleet_hosts",
     "rpcMethod": "netcatty/fleetHosts",
     "localExecution": false,
-    "description": "Resolve a fleet selector to vault SSH hosts (no secrets). Preview fleet targets. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
+    "description": "Resolve a fleet selector to saved vault SSH hosts (no secrets). Preview fleet targets or resolve a saved host by name. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
     "inputShape": {
       "hosts": {
         "type": "array",
@@ -2642,7 +2642,7 @@
     "toolName": "fleet_exec",
     "rpcMethod": "netcatty/fleetExec",
     "localExecution": false,
-    "description": "Run a shell command on many vault SSH hosts in parallel without opening tabs. Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
+    "description": "Run a shell command on one or many saved vault SSH hosts in parallel. Headless SSH — no terminal tab needed; prefer this over opening a tab for any saved SSH host, even a single one. Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
     "inputShape": {
       "command": {
         "type": "string",
@@ -2771,7 +2771,7 @@
     "toolName": "fleet_files",
     "rpcMethod": "netcatty/fleetFiles",
     "localExecution": false,
-    "description": "List, stat, read or write one path on many vault SSH hosts over SFTP. Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
+    "description": "List, stat, read or write one path on one or many saved vault SSH hosts over SFTP. Headless SFTP — no terminal tab needed; prefer this over opening a tab to inspect or edit files on any saved SSH host. Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
     "inputShape": {
       "action": {
         "type": "string",

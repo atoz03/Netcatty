@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { resolveAgentScopeSessions } from "./aiSessionScopeSessions";
+import {
+  resolveAgentScopeSessionIds,
+  resolveAgentScopeSessions,
+  resolveEffectiveSessionScopeMode,
+} from "./aiSessionScopeSessions";
 
 const session = (sessionId: string, label = sessionId) => ({ sessionId, label });
 
@@ -44,4 +48,42 @@ test("sessions without a sessionId are forwarded once each", () => {
   const all: Anonymous[] = [{ label: "other" }];
   const merged = resolveAgentScopeSessions<Anonymous>({ mode: "all-open", scopedSessions: scoped, allOpenSessions: all });
   assert.deepEqual(merged.map((entry) => entry.label), ["anonymous", "other"]);
+});
+
+test("executor scope ids: current mode is the chat's scope plus its live host_open sessions", () => {
+  const ids = resolveAgentScopeSessionIds({
+    mode: "current",
+    scopedSessionIds: ["tab-20"],
+    liveSessionIds: ["tab-20", "opened-13", "other-tab"],
+    chatOpenedSessionIds: ["opened-13", "closed-tab"],
+  });
+  assert.deepEqual(ids, ["tab-20", "opened-13"], "closed host_open tabs and unrelated tabs stay out");
+});
+
+test("executor scope ids: all-open adds every live terminal after the scope, deduplicated", () => {
+  const ids = resolveAgentScopeSessionIds({
+    mode: "all-open",
+    scopedSessionIds: ["tab-20", "tab-20"],
+    liveSessionIds: ["other-tab", "tab-20", "opened-13"],
+    chatOpenedSessionIds: ["opened-13"],
+  });
+  assert.deepEqual(ids, ["tab-20", "opened-13", "other-tab"]);
+});
+
+test("executor scope ids: an empty app keeps the scope (never locks the agent out of its own tab)", () => {
+  assert.deepEqual(
+    resolveAgentScopeSessionIds({ mode: "all-open", scopedSessionIds: ["tab-20"], liveSessionIds: [] }),
+    ["tab-20"],
+  );
+  assert.deepEqual(
+    resolveAgentScopeSessionIds({ mode: "current", scopedSessionIds: [], liveSessionIds: ["x"] }),
+    [],
+  );
+});
+
+test("Catty Fleet Mode widens the tool scope to every open tab; off keeps the user's setting", () => {
+  assert.equal(resolveEffectiveSessionScopeMode("current", true), "all-open");
+  assert.equal(resolveEffectiveSessionScopeMode("all-open", true), "all-open");
+  assert.equal(resolveEffectiveSessionScopeMode("current", false), "current");
+  assert.equal(resolveEffectiveSessionScopeMode("all-open", false), "all-open");
 });

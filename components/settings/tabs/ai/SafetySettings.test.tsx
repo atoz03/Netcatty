@@ -135,3 +135,37 @@ test('SafetySettings tool output limit input supports multi-digit typing, clampi
     await act(async () => root.unmount());
   }
 });
+
+test('SafetySettings shows the session scope Catty Fleet Mode grants and unlocks it when Fleet Mode is turned off', async () => {
+  const { STORAGE_KEY_AI_CATTY_FLEET_MODE } = await import('../../../../infrastructure/config/storageKeys');
+  dom.window.localStorage.removeItem(STORAGE_KEY_AI_CATTY_FLEET_MODE);
+  const root = createRoot(document.getElementById('root')!);
+  await act(async () => root.render(<Harness onLimitChange={() => {}} />));
+  try {
+    const row = document.querySelector('[data-settings-anchor="ai-safety-session-scope"]')!;
+    assert.ok(row, 'session scope row');
+    const scopeSelect = () => row.querySelector<HTMLButtonElement>('button[role="combobox"]');
+    const fleetNote = () => row.querySelector('[data-testid="session-scope-fleet-note"]');
+
+    // Fleet Mode is on by default: the stored "current" choice is overridden by every open tab.
+    assert.ok(scopeSelect(), 'session scope select');
+    assert.equal(scopeSelect()!.disabled, true);
+    assert.match(scopeSelect()!.textContent ?? '', /All open sessions/);
+    assert.ok(fleetNote(), 'fleet override note');
+
+    const fleetSwitch = document.querySelector('[role="switch"][aria-label="Catty Fleet Mode"]');
+    assert.ok(fleetSwitch, 'catty fleet switch');
+    assert.equal(fleetSwitch!.getAttribute('aria-checked'), 'true');
+    await act(async () => {
+      fleetSwitch!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+
+    assert.equal(dom.window.localStorage.getItem(STORAGE_KEY_AI_CATTY_FLEET_MODE), 'false');
+    assert.equal(scopeSelect()!.disabled, false);
+    assert.match(scopeSelect()!.textContent ?? '', /Current tab only/);
+    assert.ok(!fleetNote(), 'no fleet note once Fleet Mode is off');
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.localStorage.removeItem(STORAGE_KEY_AI_CATTY_FLEET_MODE);
+  }
+});

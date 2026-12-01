@@ -141,9 +141,9 @@ const SELECTOR_FIELDS = new Set(["hosts", "group", "tags", "query", "all", "excl
 
 const FLEET_TOOL_DESCRIPTIONS = Object.freeze({
   fleet_hosts: "Preview which vault SSH hosts a selector targets (no secrets). Selector: hosts (ids, labels or hostnames), group, tags, query, all, exclude. Check large or unfamiliar target sets before fleet_exec.",
-  fleet_exec: "Run one POSIX shell command on many vault SSH hosts in parallel, headless (no tabs). Same selector as fleet_hosts. sudo:true answers sudo with each host's stored password. Output is grouped by identical result; if still running after waitSec, poll with fleet_job.",
+  fleet_exec: "Run a POSIX shell command on one or many vault SSH hosts in parallel. Headless SSH, no terminal tab needed: prefer it over opening a tab. Same selector as fleet_hosts. sudo:true uses each host's stored password. Identical outputs are grouped; if still running after waitSec, poll with fleet_job.",
   fleet_job: "Poll a fleet_exec job (optionally waiting up to waitSec), stop it, or list your jobs.",
-  fleet_files: "ls, stat, read or write one remote path on many vault SSH hosts over SFTP. Same selector as fleet_hosts. sudo:true uses the stored password. write takes content (utf8 or base64) and an optional octal mode such as \"0644\".",
+  fleet_files: "ls, stat, read or write one remote path on one or many vault SSH hosts over SFTP. Headless, no terminal tab needed: prefer it over opening a tab. Same selector as fleet_hosts. sudo:true uses the stored password. write takes content (utf8 or base64) and an optional octal mode such as \"0644\".",
 });
 
 const FLEET_TOOL_ANNOTATIONS = Object.freeze({

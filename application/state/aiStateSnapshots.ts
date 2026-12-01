@@ -30,6 +30,10 @@ import { emitAIStateChanged } from './aiStateEvents';
 import { peekAgentRuntimeCleanup } from '../../infrastructure/ai/harness/agentRuntimeHandle';
 import { setReversibleModelPrivacy } from '../../infrastructure/ai/harness/modelSecretRedaction';
 import {
+  forgetChatOpenedTerminalSessions,
+  forgetClosedTerminalSessionsForChats,
+} from '../../infrastructure/ai/chatOpenedTerminalSessions';
+import {
   DebouncedBackupMirror,
   readLiveSessionsArray,
   writeSessionsBackupGeneration,
@@ -92,6 +96,7 @@ export function cleanupDeletedAIChatSessions(sessionIds: string[]) {
   // the reversible-privacy flag (set outside the runtime) and the
   // main-process privacy mapping may still exist, so always clear those.
   const runtime = peekAgentRuntimeCleanup();
+  forgetChatOpenedTerminalSessions(sessionIds);
   for (const sessionId of sessionIds) {
     intentionallyDeletedSessionIds.add(sessionId);
     if (runtime) {
@@ -108,6 +113,7 @@ export function cleanupDeletedAIChatSessions(sessionIds: string[]) {
 export function cleanupClosedTerminalSessions(terminalSessionIds: string[]) {
   const bridge = getAIBridge();
   const runtime = peekAgentRuntimeCleanup();
+  forgetClosedTerminalSessionsForChats(terminalSessionIds);
   for (const terminalSessionId of new Set(terminalSessionIds)) {
     runtime?.clearTerminalSession(terminalSessionId);
     void bridge?.deleteTerminalToolOutputsEverywhereTemp?.(terminalSessionId).catch(() => {});

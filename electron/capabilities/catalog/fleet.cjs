@@ -15,7 +15,7 @@ const FLEET_CAPABILITIES = [
     id: "fleet.hosts",
     domain: "fleet",
     status: CAPABILITY_STATUS.IMPLEMENTED,
-    description: "Resolve a fleet selector to vault SSH hosts (no secrets).",
+    description: "Resolve a fleet selector to saved vault SSH hosts (no secrets).",
     policy: {
       write: false,
       sensitiveRead: false,
@@ -33,7 +33,7 @@ const FLEET_CAPABILITIES = [
     id: "fleet.exec",
     domain: "fleet",
     status: CAPABILITY_STATUS.IMPLEMENTED,
-    description: "Run a shell command on many vault SSH hosts in parallel without opening tabs.",
+    description: "Run a shell command on one or many saved vault SSH hosts in parallel.",
     policy: {
       write: true,
       sensitiveRead: false,
@@ -69,7 +69,7 @@ const FLEET_CAPABILITIES = [
     id: "fleet.files",
     domain: "fleet",
     status: CAPABILITY_STATUS.IMPLEMENTED,
-    description: "List, stat, read or write one path on many vault SSH hosts over SFTP.",
+    description: "List, stat, read or write one path on one or many saved vault SSH hosts over SFTP.",
     policy: {
       write: true,
       sensitiveRead: false,

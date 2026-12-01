@@ -129,3 +129,36 @@ test('system prompt documents VNC/RDP read-only screen capture, 2-pass crop zoom
   assert.match(prompt, /quality: "high"/);
   assert.match(prompt, /companion SSH/i);
 });
+
+test('Fleet Mode tells Catty to reach saved SSH hosts headlessly instead of opening tabs', () => {
+  const base = { scopeType: 'terminal' as const, hosts: [], permissionMode: 'confirm' as const };
+  const off = buildSystemPrompt(base);
+  const on = buildSystemPrompt({ ...base, fleetMode: true });
+
+  assert.doesNotMatch(off, /## Fleet Mode/);
+  assert.doesNotMatch(off, /fleet_exec/);
+
+  assert.match(on, /## Fleet Mode: All Saved SSH Hosts/);
+  assert.match(on, /`fleet_exec`/);
+  assert.match(on, /`fleet_files`/);
+  assert.match(on, /`fleet_hosts`/);
+  assert.match(on, /no terminal tab is needed/);
+  assert.match(on, /Do \*\*not\*\* open a terminal tab or ask the user to open one/);
+  assert.match(on, /hosts: \["web-1"\]/);
+  assert.match(on, /`sudo: true`/);
+  assert.doesNotMatch(on, /host_open/);
+  assert.doesNotMatch(on, /sudoUser/);
+
+  // Fleet guidance is dynamic: the cacheable prefix is unchanged, and it sits
+  // after Permission Mode but before the closing Safety Reminder.
+  assert.strictEqual(
+    on.slice(0, on.indexOf('## Current Scope')),
+    off.slice(0, off.indexOf('## Current Scope')),
+  );
+  const fleet = on.indexOf('## Fleet Mode');
+  assert.ok(fleet > on.indexOf('## Permission Mode:'));
+  const reminder = on.lastIndexOf('## Safety Reminder');
+  assert.ok(reminder > fleet);
+  assert.match(on.slice(reminder), /saved SSH hosts through the fleet tools/);
+  assert.doesNotMatch(off.slice(off.lastIndexOf('## Safety Reminder')), /fleet/);
+});

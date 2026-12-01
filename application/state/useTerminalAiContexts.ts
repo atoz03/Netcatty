@@ -10,10 +10,24 @@ import {
   type AIPanelContext,
   type AITerminalSessionInfo,
 } from '../../domain/buildAITerminalSessionInfo';
+import { resolveAgentScopeSessionIds } from '../../domain/aiSessionScopeSessions';
 import { collectSessionIds } from '../../domain/workspace';
 import type { TerminalContextReader } from '../../domain/terminalContextRead';
+import { listChatOpenedTerminalSessionIds } from '../../infrastructure/ai/chatOpenedTerminalSessions';
+import type { AISessionScopeMode } from '../../infrastructure/ai/types';
 import { detectLocalOs } from '../../lib/localShell';
 import type { Host, PortForwardingRule, TerminalSession, Workspace } from '../../types';
+
+/** Which terminals one AI turn's tools may target (see `resolveAIExecutorContext`). */
+export interface AIExecutorScopeRequest {
+  type: 'terminal' | 'workspace';
+  targetId?: string;
+  label?: string;
+  /** The in-app chat running the turn; sessions its `host_open` calls returned join the scope. */
+  chatSessionId?: string;
+  /** `all-open` adds every live terminal, like the scope the panel pushes to main. Default `current`. */
+  sessionScopeMode?: AISessionScopeMode;
+}
 
 interface UseTerminalAiContextsOptions {
   hosts: Host[];
@@ -138,21 +152,25 @@ export function useTerminalAiContexts({
     return retained;
   }, [sessions, sessionHostsMap, hosts, portForwardingRules]);
 
-  const resolveAIExecutorContext = useCallback((scope: {
-    type: 'terminal' | 'workspace';
-    targetId?: string;
-    label?: string;
-  }) => {
+  const resolveAIExecutorContext = useCallback((scope: AIExecutorScopeRequest) => {
     const latestWorkspaces = workspacesRef.current;
     const latestSessions = sessionsRef.current;
     const latestHosts = hostsRef.current;
     const localOs = detectLocalOs(navigator.userAgent || navigator.platform);
-    const sessionIds = scope.type === 'workspace'
+    const scopedSessionIds = scope.type === 'workspace'
       ? (() => {
           const workspace = scope.targetId ? latestWorkspaces.find((w) => w.id === scope.targetId) : undefined;
           return workspace?.root ? collectSessionIds(workspace.root) : [];
         })()
       : scope.targetId ? [scope.targetId] : [];
+    // Must match the scope main reports through get_environment: the panel's
+    // pushed list (all-open widens it to every live tab) plus host_open tabs.
+    const sessionIds = resolveAgentScopeSessionIds({
+      mode: scope.sessionScopeMode ?? 'current',
+      scopedSessionIds,
+      liveSessionIds: latestSessions.map((s) => s.id),
+      chatOpenedSessionIds: listChatOpenedTerminalSessionIds(scope.chatSessionId),
+    });
 
     const workspaceName = scope.type === 'workspace'
       ? latestWorkspaces.find((w) => w.id === scope.targetId)?.title ?? scope.label

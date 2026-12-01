@@ -13,6 +13,8 @@ import {
   normalizeAiToolOutputMaxChars,
 } from "../../../../domain/aiToolOutputLimit";
 import { useI18n } from "../../../../application/i18n/I18nProvider";
+import { useCattyFleetMode } from "../../../../application/state/fleetSettings";
+import { resolveEffectiveSessionScopeMode } from "../../../../domain/aiSessionScopeSessions";
 import { Button } from "../../../ui/button";
 import { Select, SettingCard, SettingRow, SettingsAnchor, SettingsSection } from "../../settings-ui";
 import { CattyFleetModeCard } from "./CattyFleetModeCard";
@@ -49,6 +51,8 @@ export const SafetySettings: React.FC<{
   setToolOutputMaxChars,
 }) => {
   const { t } = useI18n();
+  // Catty Fleet Mode gives agents every open tab, so show that scope instead of the stored choice.
+  const cattyFleetMode = useCattyFleetMode();
   const [regexErrors, setRegexErrors] = useState<Record<number, string>>({});
   const [toolOutputDraft, setToolOutputDraft] = useState<string>(() => String(toolOutputMaxChars));
 
@@ -136,12 +140,22 @@ export const SafetySettings: React.FC<{
         <SettingRow
           anchorId="ai-safety-session-scope"
           label={t('ai.safety.sessionScope')}
-          description={t('ai.safety.sessionScope.description')}
+          description={
+            <>
+              {t('ai.safety.sessionScope.description')}
+              {cattyFleetMode ? (
+                <span className="mt-1 block" data-testid="session-scope-fleet-note">
+                  {t('ai.safety.sessionScope.fleetOverride')}
+                </span>
+              ) : null}
+            </>
+          }
         >
           <Select
-            value={aiSessionScopeMode}
+            value={resolveEffectiveSessionScopeMode(aiSessionScopeMode, cattyFleetMode)}
             options={sessionScopeOptions}
             onChange={(val) => setAiSessionScopeMode(val as AISessionScopeMode)}
+            disabled={cattyFleetMode}
             className="w-64"
           />
         </SettingRow>

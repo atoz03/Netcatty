@@ -251,12 +251,17 @@ test("remembered grants cannot approve a fan-out", async () => {
   await pending;
 });
 
-test("session-wide approval never covers a fan-out, and never sweeps a pending one", async () => {
+test("session-wide approval never covers a fan-out, and never sweeps a pending one", async (t) => {
   const { bridge, workerRequests } = createBridge({
     chat: bridgeExternalChat(),
     sessionIds: ["ssh-1", "ssh-2", "ssh-3", "ssh-4"],
     mode: "confirm",
   });
+  // External MCP Fleet Mode is on by default and makes External MCP full-auto;
+  // these confirm-mode approvals need it off.
+  const previousFleetPolicy = bridge.getFleetPolicy();
+  bridge.setFleetPolicy({ externalPermissionMode: "inherit", externalFleetMode: false });
+  t.after(() => bridge.setFleetPolicy(previousFleetPolicy));
   const chat = bridge.EXTERNAL_MCP_CHAT_SESSION_ID;
   const socket = new EventEmitter();
   socket.destroyed = false;

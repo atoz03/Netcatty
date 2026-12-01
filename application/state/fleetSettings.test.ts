@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import {
+  STORAGE_KEY_AI_CATTY_FLEET_MODE,
+  STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE,
+} from '../../infrastructure/config/storageKeys';
 
 type FleetSettingsModule = typeof import('./fleetSettings');
 
@@ -9,6 +13,7 @@ const mainPolicy = require('../../electron/bridges/fleet/fleetPolicy.cjs') as {
   DEFAULT_FLEET_COMMAND_BLOCKLIST: readonly string[];
   createFleetPolicyStore: (initial: Record<string, unknown>) => {
     getEffectivePermissionMode: (chatSessionId: string, globalMode: string) => string;
+    isFleetEnabledForScope: (chatSessionId: string) => boolean;
   };
   EXTERNAL_MCP_CHAT_SESSION_ID: string;
 };
@@ -60,21 +65,21 @@ test.beforeEach(() => {
   storageBroken = false;
 });
 
-test('defaults keep fleet off, External MCP inheriting, and the catastrophic-only blocklist', () => {
+test('defaults enable fleet mode, keep External MCP inheriting, and use the catastrophic-only blocklist', () => {
   assert.deepEqual(mod.readFleetPolicy(), {
     externalPermissionMode: 'inherit',
-    externalFleetMode: false,
-    cattyFleetMode: false,
+    externalFleetMode: true,
+    cattyFleetMode: true,
     fleetCommandBlocklist: [...mainPolicy.DEFAULT_FLEET_COMMAND_BLOCKLIST],
   });
   assert.deepEqual([...mod.DEFAULT_FLEET_COMMAND_BLOCKLIST], [...mainPolicy.DEFAULT_FLEET_COMMAND_BLOCKLIST]);
 });
 
-test('unavailable storage falls back to the safe defaults', () => {
+test('unavailable storage falls back to the defaults', () => {
   storageBroken = true;
   const policy = mod.readFleetPolicy();
-  assert.equal(policy.externalFleetMode, false);
-  assert.equal(policy.cattyFleetMode, false);
+  assert.equal(policy.externalFleetMode, true);
+  assert.equal(policy.cattyFleetMode, true);
   assert.equal(policy.externalPermissionMode, 'inherit');
   assert.ok(policy.fleetCommandBlocklist.length > 0);
 });
@@ -142,4 +147,29 @@ test('a failed push is reported, not thrown', async () => {
   const received: unknown[] = [];
   assert.equal(await mod.pushFleetPolicy({ aiMcpSetFleetPolicy: (policy) => { received.push(policy); } }), true);
   assert.deepEqual(received, [mod.readFleetPolicy()]);
+});
+
+test('only an explicit toggle-off disables Fleet Mode, and main applies it', async () => {
+  mod.writeExternalMcpFleetMode(false);
+  mod.writeCattyFleetMode(false);
+  assert.equal(await mod.whenFleetPolicyPushed(), true);
+  assert.equal(store.get(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE), 'false');
+  assert.equal(store.get(STORAGE_KEY_AI_CATTY_FLEET_MODE), 'false');
+  assert.equal(mod.readExternalMcpFleetMode(), false);
+  assert.equal(mod.readCattyFleetMode(), false);
+
+  const lastPush = pushed.at(-1) as Record<string, unknown>;
+  assert.equal(lastPush.externalFleetMode, false);
+  assert.equal(lastPush.cattyFleetMode, false);
+  const main = mainPolicy.createFleetPolicyStore(lastPush);
+  assert.equal(main.isFleetEnabledForScope(mainPolicy.EXTERNAL_MCP_CHAT_SESSION_ID), false);
+  assert.equal(main.isFleetEnabledForScope('chat-1'), false);
+  assert.equal(main.getEffectivePermissionMode(mainPolicy.EXTERNAL_MCP_CHAT_SESSION_ID, 'confirm'), 'confirm');
+
+  mod.writeCattyFleetMode(true);
+  assert.equal(mod.readCattyFleetMode(), true, 'turning it back on is honoured');
+  store.set(STORAGE_KEY_AI_CATTY_FLEET_MODE, 'garbage');
+  store.set(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE, '');
+  assert.equal(mod.readCattyFleetMode(), true, 'an unreadable value keeps the default');
+  assert.equal(mod.readExternalMcpFleetMode(), true, 'an unreadable value keeps the default');
 });

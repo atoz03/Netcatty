@@ -762,6 +762,7 @@ export const enAiMessages: Messages = {
   'ai.safety.sessionScope.description': 'Which terminal sessions the AI may use. Current tab keeps the agent inside this chat\'s own tab (or workspace members); All open sessions lets one chat drive every open tab, so an injected instruction can reach hosts you are not watching. Opening a host from chat still asks for approval in confirm mode, and observer mode blocks writes.',
   'ai.safety.sessionScope.current': 'Current tab only',
   'ai.safety.sessionScope.allOpen': 'All open sessions',
+  'ai.safety.sessionScope.fleetOverride': 'Catty Fleet Mode is on, so agents can use every open tab. Turn it off below to limit them to the current tab.',
   'ai.safety.maxIterations': 'Max Iterations',
   'ai.safety.maxIterations.description': 'Maximum number of AI tool-use loops to prevent runaway execution. External agents may have their own internal iteration limits that take precedence.',
   'ai.safety.toolOutputMaxChars': 'Built-in AI Tool Output Limit',
@@ -786,7 +787,7 @@ export const enAiMessages: Messages = {
   'ai.safety.grants.import': 'Import JSON',
   'ai.safety.note': 'These safety settings are enforced for actions that go through Netcatty. External agent CLIs may also expose local tools that are governed by the agent itself.',
   'ai.safety.cattyFleet': 'Catty Fleet Mode',
-  'ai.safety.cattyFleet.description': 'Give Catty and integrated agents the fleet tools to run commands and file operations on any saved SSH host in the background, without approval prompts or open tabs. Off by default.',
+  'ai.safety.cattyFleet.description': 'Give Catty and integrated agents the fleet tools to run commands and file operations on any saved SSH host in the background, without approval prompts or open tabs, and let them use every open terminal tab. On by default.',
   'ai.safety.cattyFleet.warning': 'Agents can now run any command on every saved SSH host, including sudo with stored passwords. Only commands matching the fleet command blocklist (External MCP → Fleet Mode) are refused.',
 
   // Unified tooltips for terminal workspace and top tabs (issue #954)

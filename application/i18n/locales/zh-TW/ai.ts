@@ -761,6 +761,7 @@ export const zhTWAiMessages: Messages = {
   'ai.safety.sessionScope.description': 'AI 可以使用哪些終端工作階段。僅目前分頁讓 Agent 只在這個對話所在的分頁（或工作區成員）內操作；全部已開啟的工作階段允許一個對話操作所有已開啟的分頁，被注入的指令可能觸及你並未關注的機器。在對話中開啟主機在 confirm 模式下仍需核准，觀察者模式會阻止寫操作。',
   'ai.safety.sessionScope.current': '僅目前分頁',
   'ai.safety.sessionScope.allOpen': '全部已開啟的工作階段',
+  'ai.safety.sessionScope.fleetOverride': 'Catty Fleet 模式已開啟，Agent 可操作所有已開啟的分頁。如需僅限目前分頁，請在下方關閉此模式。',
   'ai.safety.maxIterations': '最大迭代次數',
   'ai.safety.maxIterations.description': '防止 AI 失控執行的最大工具呼叫迴圈次數。外部 Agent 可能有自己的內部迭代限制，以其為準。',
   'ai.safety.toolOutputMaxChars': '內建 AI 工具輸出上限',
@@ -785,7 +786,7 @@ export const zhTWAiMessages: Messages = {
   'ai.safety.grants.import': '匯入 JSON',
   'ai.safety.note': '這些安全設定會約束經由 Netcatty 執行的操作。外部 Agent CLI 也可能提供本機工具，那部分由 Agent 自己的控制規則約束。',
   'ai.safety.cattyFleet': 'Catty Fleet 模式',
-  'ai.safety.cattyFleet.description': '讓 Catty 和整合的 Agent 使用 Fleet 工具，在背景對任意已儲存的 SSH 主機執行指令和檔案操作，不需核准，也不開啟分頁。預設關閉。',
+  'ai.safety.cattyFleet.description': '讓 Catty 和整合的 Agent 使用 Fleet 工具，在背景對任意已儲存的 SSH 主機執行指令和檔案操作，不需核准，也不開啟分頁；並可操作所有已開啟的終端分頁。預設開啟。',
   'ai.safety.cattyFleet.warning': 'Agent 現在可以在所有已儲存的 SSH 主機上執行任意指令，包括使用已儲存密碼的 sudo。只有符合 Fleet 指令黑名單（對外 MCP → Fleet 模式）的指令會被拒絕。',
 
   // 統一終端工作區和頂部標籤的 tooltip 文案 (issue #954)

@@ -566,13 +566,13 @@ const MODEL_DESCRIPTION_HINTS = Object.freeze({
   "harness.remote_desktop.act":
     "Use this to interact with graphical VNC or RDP sessions (which have no text PTY). Always inspect the screen first with remote_desktop_read_screen (pass grid=\"true\" for exact 0-1000 coordinates). Batch up to 12 logical steps per call (for example click an input field, type text, and press Enter). By default a post-action verification screenshot is captured automatically after settleMs; inspect it before acting again. High-risk OS chords (Ctrl+Alt+Del, Alt+F4, Win+R, Win+L, Ctrl+Shift+Esc, Cmd+Q) always require explicit user confirmation. If USER_PREEMPTED, AI_READ_BLOCKED, or SESSION_VIEW_ONLY is returned, stop and check with the user.",
   "fleet.hosts":
-    "Preview fleet targets. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
+    "Preview fleet targets or resolve a saved host by name. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
   "fleet.exec":
-    "Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
+    "Headless SSH — no terminal tab needed; prefer this over opening a tab for any saved SSH host, even a single one. Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
   "fleet.job":
     "Use the jobId returned by fleet_exec; list shows this client's jobs.",
   "fleet.files":
-    "Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
+    "Headless SFTP — no terminal tab needed; prefer this over opening a tab to inspect or edit files on any saved SSH host. Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
 });
 
 module.exports = {

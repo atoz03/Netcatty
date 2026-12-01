@@ -89,6 +89,7 @@ import {
   type FleetPrepareBridge,
   type FleetPrepareDeps,
 } from './fleetPrepare';
+import { recordChatOpenedTerminalSession } from './chatOpenedTerminalSessions';
 
 const SENSITIVE_HOST_KEYS = new Set([
   'password',
@@ -864,6 +865,9 @@ export async function handleVaultAgentOp(
           chatSessionId,
           existing.connected,
         );
+        // Main now lists this session for the chat; let the renderer executor
+        // scope accept it too (terminal_execute / terminal_read_context).
+        if (!isExternalMcpCall) recordChatOpenedTerminalSession(chatSessionId, existing.sessionId);
         return {
           ok: true,
           sessionId: existing.sessionId,
@@ -896,6 +900,7 @@ export async function handleVaultAgentOp(
       }
 
       await registerOpenedSessionInMcpScope(opened.sessionId, effectiveHost, chatSessionId);
+      if (!isExternalMcpCall) recordChatOpenedTerminalSession(chatSessionId, opened.sessionId);
 
       return {
         ok: true,

@@ -72,7 +72,7 @@ export const FLEET_SETTINGS_STORAGE_KEYS: ReadonlySet<string> = new Set([
   STORAGE_KEY_AI_FLEET_COMMAND_BLOCKLIST,
 ]);
 
-/** Storage can be unavailable (tests, locked-down profiles); fall back to safe defaults. */
+/** Storage can be unavailable (tests, locked-down profiles); fall back to the defaults. */
 function guarded<T>(read: () => T, fallback: T): T {
   try {
     return read();
@@ -139,12 +139,14 @@ export function readExternalMcpPermissionMode(): ExternalMcpPermissionMode {
   );
 }
 
+/** On unless the user explicitly turned it off (an unset key means on). */
 export function readExternalMcpFleetMode(): boolean {
-  return guarded(() => localStorageAdapter.readBoolean(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE) === true, false);
+  return guarded(() => localStorageAdapter.readBoolean(STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE) !== false, true);
 }
 
+/** On unless the user explicitly turned it off (an unset key means on). */
 export function readCattyFleetMode(): boolean {
-  return guarded(() => localStorageAdapter.readBoolean(STORAGE_KEY_AI_CATTY_FLEET_MODE) === true, false);
+  return guarded(() => localStorageAdapter.readBoolean(STORAGE_KEY_AI_CATTY_FLEET_MODE) !== false, true);
 }
 
 export function readFleetCommandBlocklist(): string[] {
@@ -166,7 +168,7 @@ export function readFleetPolicy(): FleetPolicy {
 /**
  * Push the stored policy to the main process. Resolves true once it landed and
  * false when the bridge is missing or the push failed. Best-effort: until a
- * policy arrives, the main process keeps Fleet Mode off.
+ * policy arrives, the main process uses the same defaults (Fleet Mode on).
  */
 export async function pushFleetPolicy(
   bridge: FleetSettingsBridge | undefined = netcattyBridge.get() as FleetSettingsBridge | undefined,
@@ -222,24 +224,34 @@ export function resetFleetCommandBlocklist(): string[] {
   return writeFleetCommandBlocklist(DEFAULT_FLEET_COMMAND_BLOCKLIST);
 }
 
+/** Calls `onChange` after any fleet setting changes, in this window or another. */
+function subscribeFleetSettings(onChange: () => void): () => void {
+  const sync = (key: string | null) => {
+    if (key !== null && !FLEET_SETTINGS_STORAGE_KEYS.has(key)) return;
+    onChange();
+  };
+  const handleStorage = (event: StorageEvent) => sync(event.key);
+  const handleLocal = (event: Event) => sync((event as CustomEvent<{ key?: string }>).detail?.key ?? null);
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener(AI_STATE_CHANGED_EVENT, handleLocal);
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener(AI_STATE_CHANGED_EVENT, handleLocal);
+  };
+}
+
+/** Live Catty Fleet Mode flag for the chat runtime (read-only). */
+export function useCattyFleetMode(): boolean {
+  const [enabled, setEnabled] = useState<boolean>(readCattyFleetMode);
+  useEffect(() => subscribeFleetSettings(() => setEnabled(readCattyFleetMode())), []);
+  return enabled;
+}
+
 /** Settings UI state; stays in sync across windows and with non-React writers. */
 export function useFleetSettingsState() {
   const [policy, setPolicy] = useState<FleetPolicy>(readFleetPolicy);
 
-  useEffect(() => {
-    const sync = (key: string | null) => {
-      if (key !== null && !FLEET_SETTINGS_STORAGE_KEYS.has(key)) return;
-      setPolicy(readFleetPolicy());
-    };
-    const handleStorage = (event: StorageEvent) => sync(event.key);
-    const handleLocal = (event: Event) => sync((event as CustomEvent<{ key?: string }>).detail?.key ?? null);
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener(AI_STATE_CHANGED_EVENT, handleLocal);
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener(AI_STATE_CHANGED_EVENT, handleLocal);
-    };
-  }, []);
+  useEffect(() => subscribeFleetSettings(() => setPolicy(readFleetPolicy())), []);
 
   const setExternalPermissionMode = useCallback((mode: ExternalMcpPermissionMode) => {
     writeExternalMcpPermissionMode(mode);

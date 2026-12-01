@@ -252,6 +252,9 @@ async function runCattyTurn(input: CattyTurnInput, ctx: TurnDriverContext): Prom
     scopeLabel: context.scopeLabel,
     hosts: context.terminalSessions,
     permissionMode: context.globalPermissionMode,
+    // Fleet guidance only when this turn actually has the fleet tools (Catty
+    // Fleet Mode on and not filtered out by allowedCapabilityIds).
+    fleetMode: Object.prototype.hasOwnProperty.call(tools, 'fleet_exec'),
     webSearchEnabled: isWebSearchReady(context.webSearchConfig),
     userSkillsContext,
     pluginContext: context.pluginContext,

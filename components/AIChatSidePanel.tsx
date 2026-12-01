@@ -83,7 +83,8 @@ import {
   type GlobalManagerScopeTarget,
 } from './ai/globalSessionManagerRows';
 import { resolveInheritedAIActiveSessionId } from '../domain/aiWorkspaceScopeInherit';
-import { resolveAgentScopeSessions } from '../domain/aiSessionScopeSessions';
+import { resolveAgentScopeSessions, resolveEffectiveSessionScopeMode } from '../domain/aiSessionScopeSessions';
+import { useCattyFleetMode } from '../application/state/fleetSettings';
 import { resolveUndoLastTurnBoundary } from '../domain/aiUndoLastTurn';
 import { aiSessionIdSetEqual, exactScopeAISessionsEqual } from '../domain/aiSessionsForScope';
 import { buildExternalAgentHistoryMessagesForBridge } from './ai/externalAgentHistory';
@@ -765,14 +766,21 @@ const AIChatSidePanelActive: React.FC<AIChatSidePanelProps> = ({
 
   // Which sessions tools may target. In `all-open` mode the app-wide list
   // replaces the scope list, so this chat can drive tabs opened elsewhere; the
-  // chat's own scope (and its history binding) stays unchanged.
+  // chat's own scope (and its history binding) stays unchanged. Catty Fleet
+  // Mode (global control: fleet_* reaches every saved host) implies all-open.
+  const cattyFleetMode = useCattyFleetMode();
+  const effectiveSessionScopeMode = resolveEffectiveSessionScopeMode(aiSessionScopeMode, cattyFleetMode);
+  // Read by tool calls at execution time, so a mid-turn change matches the
+  // scope the sync effect below pushes to main.
+  const effectiveSessionScopeModeRef = useRef(effectiveSessionScopeMode);
+  effectiveSessionScopeModeRef.current = effectiveSessionScopeMode;
   const agentScopeSessions = useMemo(
     () => resolveAgentScopeSessions({
-      mode: aiSessionScopeMode,
+      mode: effectiveSessionScopeMode,
       scopedSessions: terminalSessions,
       allOpenSessions: appTerminalSessions,
     }),
-    [aiSessionScopeMode, terminalSessions, appTerminalSessions],
+    [effectiveSessionScopeMode, terminalSessions, appTerminalSessions],
   );
 
   useEffect(() => {
@@ -1737,8 +1745,13 @@ const AIChatSidePanelActive: React.FC<AIChatSidePanelProps> = ({
     type: 'terminal' | 'workspace' | 'global';
     targetId?: string;
     label?: string;
+    /** The chat running the turn (its host_open tabs join the scope). */
+    chatSessionId: string;
   }): ExecutorContext => {
-    const resolved = resolveExecutorContextRef.current?.(scope);
+    const resolved = resolveExecutorContextRef.current?.({
+      ...scope,
+      sessionScopeMode: effectiveSessionScopeModeRef.current,
+    });
     if (resolved) return resolved;
     return {
       sessions: terminalSessionsRef.current,
@@ -2029,6 +2042,7 @@ const AIChatSidePanelActive: React.FC<AIChatSidePanelProps> = ({
           type: scopeType,
           targetId: scopeTargetId,
           label: scopeLabel,
+          chatSessionId: sessionId,
         } as const;
         await sendToCattyAgent(sessionId, sendScopeKey, modelPrompt, abortController, currentSession ?? undefined, assistantMsgId, {
           activeProvider: sendActiveProvider,
@@ -2129,6 +2143,7 @@ const AIChatSidePanelActive: React.FC<AIChatSidePanelProps> = ({
             type: scopeType,
             targetId: scopeTargetId,
             label: scopeLabel,
+            chatSessionId: session.id,
           }),
           autoTitleSession: () => {},
           selectedUserSkillSlugs: [],

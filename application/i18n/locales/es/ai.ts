@@ -762,6 +762,7 @@ export const esAiMessages: Messages = {
   'ai.safety.sessionScope.description': 'Qué sesiones de terminal puede usar la IA. Solo la pestaña actual mantiene al agente dentro de la pestaña de este chat (o los miembros del espacio de trabajo); Todas las sesiones abiertas permite que un chat controle cualquier pestaña abierta, así que una instrucción inyectada puede llegar a máquinas que no estás mirando. Abrir un host desde el chat sigue requiriendo aprobación en el modo Confirmar, y el modo Observador bloquea las escrituras.',
   'ai.safety.sessionScope.current': 'Solo la pestaña actual',
   'ai.safety.sessionScope.allOpen': 'Todas las sesiones abiertas',
+  'ai.safety.sessionScope.fleetOverride': 'El modo Fleet de Catty está activado, así que los agentes pueden usar todas las pestañas abiertas. Desactívalo abajo para limitarlos a la pestaña actual.',
   'ai.safety.maxIterations': 'Máximo de iteraciones',
   'ai.safety.maxIterations.description': 'Máximo de bucles de uso de herramientas de IA para evitar una ejecución descontrolada. Los agentes externos pueden tener sus propios límites de iteración internos que tienen prioridad.',
   'ai.safety.toolOutputMaxChars': 'Límite de salida de herramientas de IA integrada',
@@ -786,7 +787,7 @@ export const esAiMessages: Messages = {
   'ai.safety.grants.import': 'Importar JSON',
   'ai.safety.note': 'Estos ajustes de seguridad se aplican a las acciones que pasan por Netcatty. Las CLIs de agentes externos también pueden exponer herramientas locales regidas por el propio agente.',
   'ai.safety.cattyFleet': 'Modo Fleet de Catty',
-  'ai.safety.cattyFleet.description': 'Da a Catty y a los agentes integrados las herramientas Fleet para ejecutar comandos y operaciones de archivos en cualquier host SSH guardado en segundo plano, sin pedir aprobación ni abrir pestañas. Desactivado por defecto.',
+  'ai.safety.cattyFleet.description': 'Da a Catty y a los agentes integrados las herramientas Fleet para ejecutar comandos y operaciones de archivos en cualquier host SSH guardado en segundo plano, sin pedir aprobación ni abrir pestañas, y les permite usar todas las pestañas de terminal abiertas. Activado por defecto.',
   'ai.safety.cattyFleet.warning': 'Los agentes ahora pueden ejecutar cualquier comando en todos los hosts SSH guardados, incluido sudo con contraseñas guardadas. Solo se rechazan los comandos que coinciden con la lista de bloqueo de comandos Fleet (MCP externo → Modo Fleet).',
 
   // Unified tooltips for terminal workspace and top tabs (issue #954)

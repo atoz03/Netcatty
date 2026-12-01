@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { fitLargeToolResultForModel } from './harness/toolResultFitting';
 import type { GroupConfig, Host, ManagedSource, PortForwardingRule, ProxyProfile, Snippet, VaultNote } from '../../domain/models';
 import { handleVaultAgentOp, runSerializedVaultAgentRequest, sanitizeHostForAgent, shouldBypassVaultAgentSerialization, type VaultAgentApiDeps } from './vaultAgentBridgeClient';
+import { listChatOpenedTerminalSessionIds, resetChatOpenedTerminalSessionsForTests } from './chatOpenedTerminalSessions';
 
 it('terminal reconnect is immediate and leaves vault mutations serialized', () => {
   assert.equal(shouldBypassVaultAgentSerialization('session.reconnect', {}), true);
@@ -684,6 +685,39 @@ describe('handleVaultAgentOp vault hosts', () => {
     await handleVaultAgentOp('host.open', { hostId: 'host-open-2', chatSessionId: 'chat-1' }, deps);
 
     assert.equal(receivedIsExternalMcpCall, false);
+  });
+
+  it('host.open hands the new or reused session to the invoking chat scope, never to External MCP', async (t) => {
+    // The renderer executor scope must accept what main now lists for the
+    // chat; otherwise terminal_execute rejects the tab get_environment reports.
+    resetChatOpenedTerminalSessionsForTests();
+    t.after(() => resetChatOpenedTerminalSessionsForTests());
+    const host: Host = { id: 'host-scope-1', label: '13-4A800', hostname: '10.0.0.13', username: 'ops', port: 22 };
+    let existing: { sessionId: string; connected: boolean } | undefined;
+    let failOpen = false;
+    const deps = createDeps({
+      hosts: [host],
+      openHost: (hostToOpen) => (failOpen
+        ? { ok: false, error: 'Workspace closed before insertion.' }
+        : { ok: true, sessionId: `session-${hostToOpen.id}`, host: hostToOpen }),
+      findExistingSessionForHost: () => existing,
+    });
+
+    await handleVaultAgentOp('host.open', { hostId: host.id, chatSessionId: 'chat-1' }, deps);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-1'), ['session-host-scope-1']);
+
+    existing = { sessionId: 'session-reused', connected: true };
+    const reused = await handleVaultAgentOp('host.open', { hostId: host.id, chatSessionId: 'chat-2' }, deps);
+    assert.equal((reused as { reused?: boolean }).reused, true);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-2'), ['session-reused']);
+
+    await handleVaultAgentOp('host.open', { hostId: host.id, chatSessionId: '__external_mcp__' }, deps);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('__external_mcp__'), []);
+
+    existing = undefined;
+    failOpen = true;
+    await handleVaultAgentOp('host.open', { hostId: host.id, chatSessionId: 'chat-3' }, deps);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-3'), [], 'a failed open grants nothing');
   });
 
   it('host.open marks calls under the reserved external-MCP scope as an external MCP call', async () => {

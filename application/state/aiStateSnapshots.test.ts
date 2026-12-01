@@ -7,6 +7,11 @@ import {
 } from '../../infrastructure/ai/harness/modelSecretRedaction';
 import type { AISession } from '../../infrastructure/ai/types';
 import { localStorageAdapter } from '../../infrastructure/persistence/localStorageAdapter';
+import {
+  listChatOpenedTerminalSessionIds,
+  recordChatOpenedTerminalSession,
+  resetChatOpenedTerminalSessionsForTests,
+} from '../../infrastructure/ai/chatOpenedTerminalSessions';
 import { installFakeIndexedDb } from './testSupport/fakeIndexedDb';
 import {
   cleanupClosedTerminalSessions,
@@ -66,6 +71,25 @@ test('orphan cleanup keeps durable Catty output while explicit deletion removes 
       configurable: true,
       value: previousWindow,
     });
+  }
+});
+
+test('closing a tab or deleting a chat drops the host_open scope grants', () => {
+  resetChatOpenedTerminalSessionsForTests();
+  const previousWindow = globalThis.window;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { netcatty: {} } });
+  try {
+    recordChatOpenedTerminalSession('chat-kept', 'tab-closed');
+    recordChatOpenedTerminalSession('chat-kept', 'tab-open');
+    recordChatOpenedTerminalSession('chat-deleted', 'tab-other');
+    cleanupClosedTerminalSessions(['tab-closed']);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-kept'), ['tab-open']);
+    cleanupDeletedAIChatSessions(['chat-deleted']);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-deleted'), []);
+    assert.deepEqual(listChatOpenedTerminalSessionIds('chat-kept'), ['tab-open']);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow });
+    resetChatOpenedTerminalSessionsForTests();
   }
 });
 

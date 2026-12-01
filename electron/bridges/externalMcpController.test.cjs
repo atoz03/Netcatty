@@ -10,6 +10,7 @@ const {
   createExternalMcpController,
   EXTERNAL_MCP_CHAT_SESSION_ID,
 } = require("./externalMcpController.cjs");
+const { createFleetPolicyStore } = require("./fleet/fleetPolicy.cjs");
 
 function createFakeBridge({ port = 45555, token = "tok-1" } = {}) {
   const scoped = new Map();
@@ -169,6 +170,8 @@ describe("externalMcpController", () => {
       idleDone = resolve;
     });
     const { controller } = createController({
+      // Fleet Mode (on by default) keeps the runtime up; this covers it off.
+      fleetPolicy: createFleetPolicyStore({ externalFleetMode: false }),
       setTimeout: (fn) => {
         idleFn = async () => {
           await fn();

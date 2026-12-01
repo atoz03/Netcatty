@@ -728,7 +728,7 @@ export async function syncExternalMcpStartupState(
     // before enable so discovery advertises the right tool profile.
     await Promise.resolve(bridge?.aiMcpSetFleetPolicy?.(readFleetPolicy()));
   } catch {
-    // Best-effort; the main process keeps Fleet Mode off until a policy arrives.
+    // Best-effort; until a policy arrives the main process uses the same defaults.
   }
   let configError = initialPlan.configError;
   try {

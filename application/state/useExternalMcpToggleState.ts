@@ -21,6 +21,7 @@ import { DEFAULT_EXTERNAL_MCP_HTTP_PORT } from '../../domain/externalMcpHttp';
 import { localStorageAdapter } from '../../infrastructure/persistence/localStorageAdapter';
 import { netcattyBridge } from '../../infrastructure/services/netcattyBridge';
 import { AI_STATE_CHANGED_EVENT, emitAIStateChanged } from './aiStateEvents';
+import { readExternalMcpFleetMode, readFleetPolicy, type FleetPolicy } from './fleetSettings';
 
 export type ExternalMcpMode = 'temporary' | 'persistent';
 export type ExternalMcpApprovalAlertMode = 'off' | 'unfocused' | 'always';
@@ -369,6 +370,7 @@ type ExternalMcpConfig = {
 
 type ExternalMcpBridge = {
   aiMcpSetPermissionMode?: (mode: AIPermissionMode) => Promise<unknown> | unknown;
+  aiMcpSetFleetPolicy?: (policy: FleetPolicy) => Promise<unknown> | unknown;
   externalMcpSetConfig?: (config: ExternalMcpConfig) => Promise<unknown> | unknown;
   externalMcpSetEnabled?: (enabled: boolean) => Promise<unknown> | unknown;
   externalMcpGetStatus?: () => Promise<{
@@ -413,6 +415,11 @@ export function readExternalMcpStoredEnabled(): boolean {
 
 export function readExternalMcpMode(): ExternalMcpMode {
   return normalizeExternalMcpMode(localStorageAdapter.readString(STORAGE_KEY_AI_EXTERNAL_MCP_MODE));
+}
+
+/** Fleet Mode keeps External MCP persistent: restored on launch, no idle shutdown. */
+export function readExternalMcpEffectiveMode(): ExternalMcpMode {
+  return readExternalMcpFleetMode() ? 'persistent' : readExternalMcpMode();
 }
 
 export function writeExternalMcpMode(mode: ExternalMcpMode): ExternalMcpMode {
@@ -615,7 +622,7 @@ export function shouldStartExternalMcpOnStartup({
 export function readExternalMcpStartupEnabled(): boolean {
   return shouldStartExternalMcpOnStartup({
     enabled: readExternalMcpStoredEnabled(),
-    mode: readExternalMcpMode(),
+    mode: readExternalMcpEffectiveMode(),
   });
 }
 
@@ -666,7 +673,7 @@ export function readExternalMcpStartupSyncPlan(): ExternalMcpStartupSyncPlan {
   }
   const plan = createExternalMcpStartupSyncPlan({
     enabled: readExternalMcpStoredEnabled(),
-    mode: readExternalMcpMode(),
+    mode: readExternalMcpEffectiveMode(),
     idleTimeoutMinutes: readExternalMcpIdleTimeoutMinutes(),
     sessionIdleTimeoutMinutes: readSessionIdleTimeoutMinutes(),
     http: readExternalMcpHttpSettings(),
@@ -715,6 +722,13 @@ export async function syncExternalMcpStartupState(
     await Promise.resolve(bridge?.aiMcpSetPermissionMode?.(readAIPermissionMode()));
   } catch {
     // Permission sync is best-effort; the main process keeps its safe default.
+  }
+  try {
+    // Fleet policy (External MCP permission/Fleet Mode, Catty Fleet Mode) must land
+    // before enable so discovery advertises the right tool profile.
+    await Promise.resolve(bridge?.aiMcpSetFleetPolicy?.(readFleetPolicy()));
+  } catch {
+    // Best-effort; the main process keeps Fleet Mode off until a policy arrives.
   }
   let configError = initialPlan.configError;
   try {

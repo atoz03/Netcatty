@@ -172,6 +172,13 @@ export interface NetcattyAiBridge {
   }>;
   openExternal?: (url: string) => Promise<void>;
   externalMcpGetStatus?: () => Promise<Record<string, unknown>>;
+  aiMcpGetFleetAudit?: (limit?: number) => Promise<{
+    ok: boolean;
+    totalOperations?: number;
+    entries?: import("../../../../application/state/fleetSettings").FleetAuditEntry[];
+    error?: string;
+  }>;
+  aiMcpCancelFleetOperations?: () => Promise<{ ok: boolean; cancelledJobs?: number; cancelledRequests?: number; error?: string }>;
   externalMcpSetEnabled?: (enabled: boolean) => Promise<Record<string, unknown>>;
   externalMcpSetConfig?: (config: {
     mode?: 'temporary' | 'persistent';

@@ -54,6 +54,8 @@ export interface UseVaultAgentBridgeInput {
   reconnectSession?: VaultAgentApiDeps['reconnectSession'];
   inspectSessionRecovery?: VaultAgentApiDeps['inspectSessionRecovery'];
   getScriptSessionMeta?: (sessionId: string) => Pick<TerminalSession, 'status' | 'customName' | 'hostLabel' | 'hostname' | 'username'> | undefined;
+  /** Persist host keys trusted on first use by headless fleet connections. */
+  addKnownHost?: VaultAgentApiDeps['addKnownHost'];
 }
 
 type VaultAgentSnapshot = {
@@ -186,6 +188,7 @@ export function useVaultAgentBridge(input: UseVaultAgentBridgeInput): void {
                 knownHosts: current.knownHosts,
                 proxyProfiles: current.proxyProfiles,
                 terminalSettings: current.terminalSettings,
+                addKnownHost: current.addKnownHost,
                 resolveEffectiveHost: (host) => resolveVaultAgentEffectiveHost(
                   host,
                   vaultSnapshotRef.current.groupConfigs,

@@ -7,6 +7,7 @@ import type {
   PluginDynamicToolPolicy,
 } from '../pluginAiSidebarTypes';
 import { netcattyBridge } from '../../services/netcattyBridge';
+import { readCattyFleetMode } from '../../../application/state/fleetSettings';
 import type { TerminalContextReadRange } from '../../../domain/terminalContextRead';
 import { normalizeAiToolOutputMaxChars } from '../../../domain/aiToolOutputLimit';
 import type { AIPermissionMode } from '../types';
@@ -73,6 +74,10 @@ type FieldShape = {
   type: string;
   optional?: boolean;
   description?: string;
+  /** Element type for `array` fields. */
+  items?: string;
+  /** Allowed values for enumerated `string` fields. */
+  enum?: string[];
 };
 
 type CattyToolSpec = {
@@ -137,10 +142,25 @@ export type CattyToolsBundle = {
  * at runtime, and the loose `ZodObject<Record<string, ZodTypeAny>>` leaves the
  * AI SDK unable to infer a tool's input, collapsing it to `never`.
  */
+function buildZodBaseField(field: FieldShape): z.ZodTypeAny {
+  switch (field.type) {
+    case 'number':
+      return z.number();
+    case 'boolean':
+      return z.boolean();
+    case 'array':
+      return z.array(field.items === 'number' ? z.number() : z.string());
+    default:
+      return field.enum && field.enum.length > 0
+        ? z.enum(field.enum as [string, ...string[]])
+        : z.string();
+  }
+}
+
 function buildZodObject(shape: Record<string, FieldShape>): z.ZodType<Record<string, unknown>> {
   const entries: Record<string, z.ZodTypeAny> = {};
   for (const [key, field] of Object.entries(shape)) {
-    let schema: z.ZodTypeAny = field.type === 'number' ? z.number() : z.string();
+    let schema: z.ZodTypeAny = buildZodBaseField(field);
     if (field.description) {
       schema = schema.describe(field.description);
     }
@@ -1494,6 +1514,8 @@ export function createCattyToolsFromCatalog(
     activeModelId?: string;
     pendingScreenImages?: PendingRemoteScreenImage[];
     pluginTools?: readonly PluginAISidebarToolSpec[];
+    /** Catty Fleet Mode; defaults to the stored setting. Off hides every fleet_* tool. */
+    fleetMode?: boolean;
   },
 ): CattyToolsBundle {
   const sharedContext = buildCattyToolContext({
@@ -1526,8 +1548,11 @@ export function createCattyToolsFromCatalog(
 
   const selectedSpecs = selection?.agentKind === 'global' ? globalAgentToolSpecs : cattyToolSpecs;
   const allowed = selection?.allowedCapabilityIds ? new Set(selection.allowedCapabilityIds) : null;
+  const fleetMode = selection?.fleetMode ?? readCattyFleetMode();
   for (const rawSpec of selectedSpecs as CattyToolSpec[]) {
     if (allowed && !allowed.has(rawSpec.capabilityId)) continue;
+    // Headless fleet tools exist only in Catty Fleet Mode (main enforces it again).
+    if (!fleetMode && rawSpec.capabilityId.startsWith('fleet.')) continue;
     if (rawSpec.capabilityId === 'harness.web.search' && !isWebSearchReady(webSearchConfig)) {
       continue;
     }

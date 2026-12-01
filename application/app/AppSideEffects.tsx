@@ -85,6 +85,7 @@ import {
   syncExternalMcpStartupStateOnce,
 } from '../state/useExternalMcpToggleState';
 import { useExternalMcpSessionSync } from '../state/useExternalMcpSessionSync';
+import { readExternalMcpFleetMode } from '../state/fleetSettings';
 import {
   STORAGE_KEY_DEBUG_HOTKEYS,
   STORAGE_KEY_PORT_FORWARDING,
@@ -1617,14 +1618,16 @@ export function AppSideEffects() {
     // Silent sessions only apply to actual external MCP clients (chatSessionId
     // equals the reserved external-MCP scope). The in-app Catty AI chat's
     // host_open always opens a visible tab, as documented.
-    const hidden = isExternalMcpCall && readExternalMcpSilentSessions();
+    // External MCP Fleet Mode is full-auto: host_open stays silent and never steals focus.
+    const externalFleetMode = isExternalMcpCall && readExternalMcpFleetMode();
+    const hidden = isExternalMcpCall && (externalFleetMode || readExternalMcpSilentSessions());
     const sessionId = handleConnectToHost(host, true, hidden, target.workspaceId);
     if (!sessionId) {
       return { ok: false as const, error: `Failed to open host "${host.id}".` };
     }
     // Surface the main window for external MCP / CLI open requests, unless the
     // user disabled this in Settings → AI → External MCP.
-    if (readExternalMcpFocusOnHostOpen()) {
+    if (!externalFleetMode && readExternalMcpFocusOnHostOpen()) {
       void netcattyBridge.get()?.openMainWindow?.();
     }
     return { ok: true as const, sessionId, host, workspaceId: target.workspaceId };
@@ -1694,6 +1697,7 @@ export function AppSideEffects() {
     reconnectSession: reconnectSessionForVaultAgent,
     inspectSessionRecovery: inspectSessionRecoveryForVaultAgent,
     getScriptSessionMeta: (sessionId) => sessions.find((session) => session.id === sessionId),
+    addKnownHost: handleAddKnownHost,
   });
 
   // Idle/background/manual locks keep children mounted under the overlay. Queue

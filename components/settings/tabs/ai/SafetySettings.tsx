@@ -15,6 +15,7 @@ import {
 import { useI18n } from "../../../../application/i18n/I18nProvider";
 import { Button } from "../../../ui/button";
 import { Select, SettingCard, SettingRow, SettingsAnchor, SettingsSection } from "../../settings-ui";
+import { CattyFleetModeCard } from "./CattyFleetModeCard";
 
 export const SafetySettings: React.FC<{
   globalPermissionMode: AIPermissionMode;
@@ -316,6 +317,8 @@ export const SafetySettings: React.FC<{
         </Button>
       </SettingCard>
       </SettingsAnchor>
+
+        <CattyFleetModeCard />
 
         <p className="text-xs text-muted-foreground">
           {t('ai.safety.note')}

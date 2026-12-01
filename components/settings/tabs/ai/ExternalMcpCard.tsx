@@ -40,6 +40,7 @@ import { useOptionalSettingsFocus } from "../../SettingsFocusContext";
 import { SettingsAnchor } from "../../settings-ui";
 import { CopyableCodeBlock } from "./CopyableCodeBlock";
 import { ExternalMcpHttpSection, type ExternalMcpHttpViewStatus } from "./ExternalMcpHttpSection";
+import { ExternalMcpFleetSection, ExternalMcpPermissionModeSelect } from "./ExternalMcpFleetSection";
 import { getBridge } from "./types";
 
 type ExternalMcpClient = "codex" | "claude" | "grok" | "cursor" | "other";
@@ -59,6 +60,9 @@ type ExternalMcpStatus = {
   idleTimeoutMinutes?: number;
   sessionIdleTimeoutMinutes?: number;
   permissionMode?: string;
+  externalPermissionMode?: string;
+  fleetMode?: boolean;
+  toolProfile?: string;
   error?: string | null;
   http?: ExternalMcpHttpViewStatus | null;
 };
@@ -478,6 +482,10 @@ export const ExternalMcpCard: React.FC = () => {
     void refreshStatus();
   }, [refreshStatus]);
 
+  const refreshStatusQuietly = useCallback(() => {
+    void refreshStatus({ quiet: true, clients: false });
+  }, [refreshStatus]);
+
   useEffect(() => {
     if (!enabled) return;
     // Quiet polling only refreshes bridge runtime status. Spawning Codex/Claude/Grok
@@ -735,13 +743,13 @@ export const ExternalMcpCard: React.FC = () => {
         />
       </div>
 
-      {/* Permission mode is controlled in Safety settings; surface it here so External MCP
-          users see why write tools may still prompt (confirm) or run freely (auto). */}
+      {/* External MCP inherits Safety's permission mode unless overridden in Behavior; Fleet
+          Mode runs as auto. Show the effective mode reported by the main process. */}
       <div className="flex items-start justify-between gap-4 py-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="text-sm font-medium">{t("ai.externalMcp.permissionMode.label")}</div>
           <div className="text-xs text-muted-foreground leading-5">
-            {t("ai.externalMcp.permissionMode.hint")}
+            {t("ai.externalMcp.permissionMode.description")}
           </div>
         </div>
         <div
@@ -751,7 +759,7 @@ export const ExternalMcpCard: React.FC = () => {
           )}
           data-testid="external-mcp-permission-mode"
         >
-          {t(getPermissionModeLabelKey(status?.permissionMode))}
+          {t("ai.externalMcp.permissionMode.effective", { mode: t(getPermissionModeLabelKey(status?.permissionMode)) })}
         </div>
       </div>
 
@@ -759,6 +767,12 @@ export const ExternalMcpCard: React.FC = () => {
         <SettingRow anchorId="ai-external-mcp-behavior" className="flex-col items-start md:flex-row md:items-center" label={t("ai.toolSettings.behavior")} description={t(mode === "persistent" ? "ai.externalMcp.mode.persistent" : "ai.externalMcp.mode.temporary")}>
           <ToolSettingsDialog title={t("ai.toolSettings.behavior")} triggerLabel={t("ai.toolSettings.configureBehavior")} immediate open={behaviorOpen} onOpenChange={setBehaviorOpen}>
       <SettingCard divided className="border-0 bg-transparent p-0">
+        <SettingRow
+          label={t("ai.externalMcp.permissionMode.setting")}
+          description={t("ai.externalMcp.permissionMode.settingDescription")}
+        >
+          <ExternalMcpPermissionModeSelect onChanged={refreshStatusQuietly} />
+        </SettingRow>
         <SettingRow
           label={t("ai.externalMcp.approvalAlert")}
           description={t("ai.externalMcp.approvalAlert.description")}
@@ -859,6 +873,8 @@ export const ExternalMcpCard: React.FC = () => {
         </SettingRow>
       </SettingsAnchor>
       </SettingCard>
+
+      <ExternalMcpFleetSection onPolicyChanged={refreshStatusQuietly} />
 
       <ExternalMcpHttpSection
         externalMcpEnabled={enabled}

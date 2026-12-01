@@ -278,6 +278,14 @@ export const STORAGE_KEY_AI_EXTERNAL_MCP_HTTP_ALLOW_CUSTOM_BIND = 'netcatty_ai_e
 export const STORAGE_KEY_AI_EXTERNAL_MCP_HTTP_LISTEN_ADDRESS = 'netcatty_ai_external_mcp_http_listen_address_v1';
 /** Address copied into client configs when the listener is a wildcard bind. */
 export const STORAGE_KEY_AI_EXTERNAL_MCP_HTTP_CLIENT_HOST = 'netcatty_ai_external_mcp_http_client_host_v1';
+/** External MCP permission mode: inherit (follow the global AI mode), observer, confirm or auto. Device-local. */
+export const STORAGE_KEY_AI_EXTERNAL_MCP_PERMISSION_MODE = 'netcatty_ai_external_mcp_permission_mode_v1';
+/** External MCP Fleet Mode: full-auto headless SSH across vault hosts. Device-local, off by default. */
+export const STORAGE_KEY_AI_EXTERNAL_MCP_FLEET_MODE = 'netcatty_ai_external_mcp_fleet_mode_v1';
+/** In-app agents (Catty) Fleet Mode: expose the fleet_* tools. Device-local, off by default. */
+export const STORAGE_KEY_AI_CATTY_FLEET_MODE = 'netcatty_ai_catty_fleet_mode_v1';
+/** Catastrophic-only regex blocklist applied to fleet_exec commands. Device-local. */
+export const STORAGE_KEY_AI_FLEET_COMMAND_BLOCKLIST = 'netcatty_ai_fleet_command_blocklist_v1';
 /** AI panel diagnostic hide list (comma-separated part names). */
 export const STORAGE_KEY_AI_PANEL_DIAGNOSTIC_HIDE = 'netcatty.aiDebug.hide';
 /** AI panel React profiler toggle. */

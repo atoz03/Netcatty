@@ -143,6 +143,30 @@ declare global {
     onVaultAgentRequest?(cb: (payload: { requestId: string; op: string; params: Record<string, unknown> }) => void): () => void;
     respondVaultAgent?(requestId: string, result: Record<string, unknown>): Promise<{ ok: boolean; error?: string }>;
     aiMcpSetToolIntegrationMode?(mode: 'mcp' | 'skills'): Promise<{ ok: boolean; error?: string }>;
+    aiMcpSetFleetPolicy?(policy: import("../../application/state/fleetSettings").FleetPolicy): Promise<{
+      ok: boolean;
+      policy?: {
+        externalPermissionMode: string;
+        externalFleetMode: boolean;
+        cattyFleetMode: boolean;
+        fleetCommandBlocklistCount: number;
+      };
+      error?: string;
+    }>;
+    aiMcpGetFleetAudit?(limit?: number): Promise<{
+      ok: boolean;
+      totalOperations?: number;
+      entries?: import("../../application/state/fleetSettings").FleetAuditEntry[];
+      error?: string;
+    }>;
+    aiMcpCancelFleetOperations?(): Promise<{ ok: boolean; cancelledJobs?: number; cancelledRequests?: number; error?: string }>;
+    /** Vault renderer → SSH worker: headless fleet credential plans (never returned to callers). */
+    fleetPrepare?(payload: { plans: import("../../infrastructure/ai/fleetPrepare").FleetConnectionPlan[] }): Promise<{
+      ok: boolean;
+      prepared?: number;
+      rejected?: Array<{ hostId: string; error: string }>;
+      error?: string;
+    }>;
     aiUserSkillsGetStatus?(): Promise<{
       ok: boolean;
       directoryPath?: string;
@@ -225,6 +249,9 @@ declare global {
       lastActivityAt?: number | null;
       idleExpiresAt?: number | null;
       permissionMode?: string;
+      externalPermissionMode?: 'inherit' | 'observer' | 'confirm' | 'auto';
+      fleetMode?: boolean;
+      toolProfile?: 'standard' | 'fleet';
       hostRunning?: boolean;
       error?: string | null;
     }>;

@@ -82,6 +82,13 @@ import type {
   VaultGroupMutationResult,
   VaultGroupMutationState,
 } from '../../domain/vaultGroupMutation';
+import {
+  handleFleetHostsOp,
+  handleFleetPrepareOp,
+  handleFleetRecordHostKeysOp,
+  type FleetPrepareBridge,
+  type FleetPrepareDeps,
+} from './fleetPrepare';
 
 const SENSITIVE_HOST_KEYS = new Set([
   'password',
@@ -658,6 +665,25 @@ export interface VaultAgentApiDeps {
     hostname?: string;
     username?: string;
   } | undefined;
+  /** Push headless fleet connection plans to the SSH worker (defaults to the preload bridge). */
+  fleetPrepare?: FleetPrepareBridge;
+  /** Persist a host key trusted on first use by a fleet connection. */
+  addKnownHost?: (knownHost: KnownHost) => void;
+}
+
+function fleetDepsFrom(deps: VaultAgentApiDeps): FleetPrepareDeps {
+  return {
+    getHosts: deps.getHosts,
+    keys: deps.keys,
+    identities: deps.identities,
+    knownHosts: deps.knownHosts,
+    proxyProfiles: deps.proxyProfiles,
+    getGroupConfigs: deps.getGroupConfigs,
+    terminalSettings: deps.terminalSettings,
+    resolveEffectiveHost: deps.resolveEffectiveHost,
+    pushPlans: deps.fleetPrepare,
+    addKnownHost: deps.addKnownHost,
+  };
 }
 
 function resolveEffectiveHostKeyPath(host: Host, deps: VaultAgentApiDeps): string | undefined {
@@ -738,6 +764,10 @@ export async function handleVaultAgentOp(
 ): Promise<Record<string, unknown>> {
   switch (op) {
     case 'terminal.readContext': return handleTerminalContextRead(params);
+    // Fleet: summaries only; credential plans go straight to the SSH worker.
+    case 'fleet.hosts': return handleFleetHostsOp(params, fleetDepsFrom(deps));
+    case 'fleet.prepare': return handleFleetPrepareOp(params, fleetDepsFrom(deps));
+    case 'fleet.recordHostKeys': return handleFleetRecordHostKeysOp(params, fleetDepsFrom(deps));
     case 'session.inspectRecovery': {
       const sessionId = String(params.sessionId || '').trim();
       if (!sessionId || !deps.inspectSessionRecovery) return { ok: false, error: 'Session recovery inspection is unavailable.' };
@@ -1701,6 +1731,9 @@ export function shouldBypassVaultAgentSerialization(
     op === 'session.reconnect'
     || op === 'session.inspectRecovery'
     || op === 'remoteDesktop.readScreen'
+    // Fleet target resolution only reads the vault; parallel fleet calls must not queue.
+    || op === 'fleet.hosts'
+    || op === 'fleet.prepare'
   ) return true;
   if (op !== 'scripts.run' && op !== 'snippets.run') return false;
   return parseOptionalBoolean(params.wait) ?? false;

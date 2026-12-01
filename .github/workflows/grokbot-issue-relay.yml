@@ -1,10 +1,7 @@
 name: Forward issue events to Grok Bot
 
 on:
-  issues:
-    types: [opened, reopened, edited]
-  issue_comment:
-    types: [created, edited]
+  workflow_dispatch:
 
 permissions: {}
 

@@ -1,8 +1,7 @@
 name: issue-format
 
 on:
-  issues:
-    types: [opened, edited]
+  workflow_dispatch:
 
 permissions:
   contents: read

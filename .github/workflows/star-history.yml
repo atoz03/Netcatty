@@ -1,9 +1,6 @@
 name: Star History
 
 on:
-  schedule:
-    # Weekly Monday 00:00 UTC
-    - cron: '0 0 * * 1'
   workflow_dispatch:
 
 permissions:

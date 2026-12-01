@@ -71,7 +71,11 @@
     "portforward.start": "portforward_start",
     "portforward.stop": "portforward_stop",
     "harness.terminal.read_context": "terminal_read_context",
-    "harness.remote_desktop.read_screen": "remote_desktop_read_screen"
+    "harness.remote_desktop.read_screen": "remote_desktop_read_screen",
+    "fleet.hosts": "fleet_hosts",
+    "fleet.exec": "fleet_exec",
+    "fleet.job": "fleet_job",
+    "fleet.files": "fleet_files"
   },
   "sidebarByRpcMethod": {
     "netcatty/getContext": "get_environment",
@@ -145,7 +149,11 @@
     "portforward/start": "portforward_start",
     "portforward/stop": "portforward_stop",
     "netcatty/readContext": "terminal_read_context",
-    "netcatty/readRemoteScreen": "remote_desktop_read_screen"
+    "netcatty/readRemoteScreen": "remote_desktop_read_screen",
+    "netcatty/fleetHosts": "fleet_hosts",
+    "netcatty/fleetExec": "fleet_exec",
+    "netcatty/fleetJob": "fleet_job",
+    "netcatty/fleetFiles": "fleet_files"
   },
   "sidebarToolNameToCapability": {
     "get_environment": "session.environment",
@@ -225,7 +233,11 @@
     "remote_desktop_read_screen": "harness.remote_desktop.read_screen",
     "remote_desktop_act": "harness.remote_desktop.act",
     "web_search": "harness.web.search",
-    "url_fetch": "harness.url.fetch"
+    "url_fetch": "harness.url.fetch",
+    "fleet_hosts": "fleet.hosts",
+    "fleet_exec": "fleet.exec",
+    "fleet_job": "fleet.job",
+    "fleet_files": "fleet.files"
   },
   "sidebarRpcMethodToCapability": {
     "netcatty/getContext": "session.environment",
@@ -299,7 +311,11 @@
     "portforward/start": "portforward.start",
     "portforward/stop": "portforward.stop",
     "netcatty/readContext": "harness.terminal.read_context",
-    "netcatty/readRemoteScreen": "harness.remote_desktop.read_screen"
+    "netcatty/readRemoteScreen": "harness.remote_desktop.read_screen",
+    "netcatty/fleetHosts": "fleet.hosts",
+    "netcatty/fleetExec": "fleet.exec",
+    "netcatty/fleetJob": "fleet.job",
+    "netcatty/fleetFiles": "fleet.files"
   },
   "freshApprovalOnlyCapabilities": [],
   "grantableCapabilityIds": [

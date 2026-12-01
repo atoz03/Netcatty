@@ -124,6 +124,7 @@ function createNdjsonRpcClient({
       bridgeCommandTimeoutMs,
       bridgePermissionMode,
       bridgeApprovalTimeoutMs,
+      params,
     });
 
     return await new Promise((resolve, reject) => {

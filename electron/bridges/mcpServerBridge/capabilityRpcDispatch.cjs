@@ -140,7 +140,11 @@ function createCapabilityRpcDispatcher(deps) {
     let approvalTarget = ["session.close", "session.reconnect", "session.recover"].includes(capability.id)
       ? (deps.getApprovalTarget?.(params) || null)
       : null;
-    if (capability.id === "vault.host.open" && deps.permissionMode === PERMISSION_MODES.CONFIRM) {
+    // Per-scope mode: External MCP may run with its own permission mode (Fleet settings).
+    const permissionMode = typeof deps.getPermissionMode === "function"
+      ? deps.getPermissionMode(params?.chatSessionId)
+      : deps.permissionMode;
+    if (capability.id === "vault.host.open" && permissionMode === PERMISSION_MODES.CONFIRM) {
       const requestedHostId = typeof params?.hostId === "string" ? params.hostId.trim() : "";
       let lookup = null;
       if (requestedHostId) {
@@ -166,7 +170,7 @@ function createCapabilityRpcDispatcher(deps) {
       : evaluatePermissionWithGrants({
       rpcMethod,
       surface,
-      permissionMode: deps.permissionMode,
+      permissionMode,
       params,
       context: {
         chatSessionCancelled: isChatSessionCancelled(params?.chatSessionId),

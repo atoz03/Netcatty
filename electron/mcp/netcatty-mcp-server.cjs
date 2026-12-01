@@ -12,8 +12,12 @@ const net = require("node:net");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
 const { getCatalogToolDescription } = require("./catalogToolMetadata.cjs");
-const { NETCATTY_MCP_SERVER_INSTRUCTIONS } = require("./netcattyMcpInstructions.cjs");
+const {
+  NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS,
+  NETCATTY_MCP_SERVER_INSTRUCTIONS: STANDARD_MCP_SERVER_INSTRUCTIONS,
+} = require("./netcattyMcpInstructions.cjs");
 const { registerProgressiveMcpTools } = require("./progressiveMcpTools.cjs");
+const { registerFleetMcpTools, resolveMcpToolProfile } = require("./fleetMcpTools.cjs");
 const { normalizeMcpJsonRpcMessage } = require("./normalizeMcpCallArguments.cjs");
 const { createMcpStdioLifecycle } = require("./mcpStdioLifecycle.cjs");
 
@@ -352,6 +356,15 @@ const exposedRpcCall = externalDiscoveryPath
 
 // ── MCP Server ──
 
+// External MCP Fleet Mode selects the fleet profile (discovery toolProfile or
+// NETCATTY_MCP_PROFILE=fleet); delegated plugin profiles never switch.
+const MCP_TOOL_PROFILE = process.env.NETCATTY_MCP_DELEGATED_TOOLS !== undefined
+  ? "delegated"
+  : resolveMcpToolProfile();
+const NETCATTY_MCP_SERVER_INSTRUCTIONS = MCP_TOOL_PROFILE === "fleet"
+  ? NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS
+  : STANDARD_MCP_SERVER_INSTRUCTIONS;
+
 const server = new McpServer({
   name: "netcatty-remote-hosts",
   version: "1.0.0",
@@ -398,7 +411,8 @@ if (process.env.NETCATTY_MCP_DELEGATED_TOOLS !== undefined) {
   if (!Array.isArray(names) || names.length > 128 || names.some((name) => typeof name !== "string")) throw Error("Invalid delegated tool profile");
   const allowed = new Set(names);
   registerMcpTools(server, toolDependencies, listMcpTools().filter((tool) => allowed.has(tool.mcpTool)));
-} else registerProgressiveMcpTools(server, toolDependencies);
+} else if (MCP_TOOL_PROFILE === "fleet") registerFleetMcpTools(server, toolDependencies);
+else registerProgressiveMcpTools(server, toolDependencies);
 
 const lifecycle = createMcpStdioLifecycle({
   onLog: debugLog,

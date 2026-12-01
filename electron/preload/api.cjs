@@ -2237,6 +2237,19 @@ function createPreloadApi(ctx) {
   aiMcpSetToolIntegrationMode: async (mode) => {
     return ipcRenderer.invoke("netcatty:ai:mcp:set-tool-integration-mode", { mode });
   },
+  aiMcpSetFleetPolicy: async (policy) => {
+    return ipcRenderer.invoke("netcatty:ai:mcp:set-fleet-policy", { policy });
+  },
+  aiMcpGetFleetAudit: async (limit) => {
+    return ipcRenderer.invoke("netcatty:ai:mcp:get-fleet-audit", { limit });
+  },
+  aiMcpCancelFleetOperations: async () => {
+    return ipcRenderer.invoke("netcatty:ai:mcp:cancel-fleet", {});
+  },
+  // Vault renderer pushes headless fleet credential plans to the SSH worker.
+  fleetPrepare: async (payload) => {
+    return ipcRenderer.invoke("netcatty:fleet:prepare", payload);
+  },
   aiMcpSyncPermissionGrants: async (grants) => {
     return ipcRenderer.invoke("netcatty:ai:mcp:sync-permission-grants", { grants });
   },

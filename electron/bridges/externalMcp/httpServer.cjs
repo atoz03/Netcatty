@@ -119,14 +119,20 @@ function loadMcpRuntime() {
   const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
   const { isInitializeRequest } = require("@modelcontextprotocol/sdk/types.js");
   const { getCatalogToolDescription } = require("../../mcp/catalogToolMetadata.cjs");
-  const { NETCATTY_MCP_SERVER_INSTRUCTIONS } = require("../../mcp/netcattyMcpInstructions.cjs");
+  const {
+    NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS,
+    NETCATTY_MCP_SERVER_INSTRUCTIONS,
+  } = require("../../mcp/netcattyMcpInstructions.cjs");
   const { registerProgressiveMcpTools } = require("../../mcp/progressiveMcpTools.cjs");
+  const { registerFleetMcpTools } = require("../../mcp/fleetMcpTools.cjs");
   return {
     McpServer,
     StreamableHTTPServerTransport,
     isInitializeRequest,
     getCatalogToolDescription,
+    NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS,
     NETCATTY_MCP_SERVER_INSTRUCTIONS,
+    registerFleetMcpTools,
     registerProgressiveMcpTools,
   };
 }
@@ -135,6 +141,8 @@ function createExternalMcpHttpServer(deps = {}) {
   const chatSessionId = deps.chatSessionId || EXTERNAL_MCP_CHAT_SESSION_ID;
   const dispatchRpc = deps.dispatchRpc;
   const getPermissionMode = deps.getPermissionMode || (() => "confirm");
+  // "fleet" when External MCP Fleet Mode is on; read per new HTTP session.
+  const getToolProfile = deps.getToolProfile || (() => "standard");
   const isEnabled = deps.isEnabled || (() => true);
   const recordActivity = deps.recordActivity || (() => {});
   const attachExternalClient = deps.attachExternalClient || ((client) => () => client.destroy());
@@ -194,14 +202,19 @@ function createExternalMcpHttpServer(deps = {}) {
     const {
       McpServer,
       getCatalogToolDescription,
+      NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS,
       NETCATTY_MCP_SERVER_INSTRUCTIONS,
+      registerFleetMcpTools,
       registerProgressiveMcpTools,
     } = runtime();
+    const fleetProfile = getToolProfile() === "fleet" && typeof registerFleetMcpTools === "function";
     const server = new McpServer({
       name: "netcatty-remote-hosts",
       version: "1.0.0",
     }, {
-      instructions: NETCATTY_MCP_SERVER_INSTRUCTIONS,
+      instructions: fleetProfile && NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS
+        ? NETCATTY_FLEET_MCP_SERVER_INSTRUCTIONS
+        : NETCATTY_MCP_SERVER_INSTRUCTIONS,
     });
     server.resource(
       "environment",
@@ -218,14 +231,16 @@ function createExternalMcpHttpServer(deps = {}) {
         };
       },
     );
-    registerProgressiveMcpTools(server, {
+    const toolDependencies = {
       rpcCall: protectedRpcCall,
       scopeParams: { chatSessionId },
       guardWriteOperation,
       catalogDescription(toolName, fallback) {
         return getCatalogToolDescription(toolName) || fallback;
       },
-    });
+    };
+    if (fleetProfile) registerFleetMcpTools(server, toolDependencies);
+    else registerProgressiveMcpTools(server, toolDependencies);
     return server;
   }
 

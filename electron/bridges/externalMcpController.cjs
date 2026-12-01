@@ -82,7 +82,9 @@ function createExternalMcpController(options = {}) {
     setTimeout: options.setTimeout || setTimeout,
     clearTimeout: options.clearTimeout || clearTimeout,
     chatSessionId: options.chatSessionId || EXTERNAL_MCP_CHAT_SESSION_ID,
+    fleetPolicy: options.fleetPolicy || require("./fleet/fleetPolicy.cjs").fleetPolicy,
   };
+  let unsubscribeFleetPolicy = null;
 
   let discoveryFilePath = null;
   let enabled = false;
@@ -127,9 +129,31 @@ function createExternalMcpController(options = {}) {
     idleTimer = null;
   }
 
+  /** Fleet Mode keeps the runtime persistent (no idle shutdown) and selects the fleet tool profile. */
+  function isFleetMode() {
+    try {
+      return deps.fleetPolicy?.getState?.().externalFleetMode === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function getToolProfile() {
+    return isFleetMode() ? "fleet" : "standard";
+  }
+
+  /** External MCP permission mode (may differ from the global AI mode via Fleet settings). */
+  function getEffectivePermissionMode() {
+    const bridge = getBridge();
+    if (typeof bridge?.getEffectivePermissionMode === "function") {
+      return bridge.getEffectivePermissionMode(deps.chatSessionId) || "confirm";
+    }
+    return bridge?.getPermissionMode?.() || "confirm";
+  }
+
   function scheduleIdleShutdown() {
     clearIdleTimer();
-    if (!enabled || state !== "running" || mode !== EXTERNAL_MCP_MODE_TEMPORARY) {
+    if (!enabled || state !== "running" || mode !== EXTERNAL_MCP_MODE_TEMPORARY || isFleetMode()) {
       idleExpiresAt = null;
       return;
     }
@@ -180,7 +204,8 @@ function createExternalMcpController(options = {}) {
         getToken: () => lastKnownToken || "",
         isEnabled: () => isEnabled(),
         recordActivity,
-        getPermissionMode: () => getBridge()?.getPermissionMode?.() || "confirm",
+        getPermissionMode: () => getEffectivePermissionMode(),
+        getToolProfile: () => getToolProfile(),
         getRedactionConfig: () => redaction,
         attachExternalClient: (client) => {
           const bridge = getBridge();
@@ -320,7 +345,10 @@ function createExternalMcpController(options = {}) {
       sessionIdleTimeoutMinutes,
       lastActivityAt,
       idleExpiresAt,
-      permissionMode: bridge?.getPermissionMode?.() || "confirm",
+      permissionMode: getEffectivePermissionMode(),
+      externalPermissionMode: deps.fleetPolicy?.getState?.().externalPermissionMode || "inherit",
+      fleetMode: isFleetMode(),
+      toolProfile: getToolProfile(),
       hostRunning,
       error,
       http: buildHttpStatus(),
@@ -339,9 +367,10 @@ function createExternalMcpController(options = {}) {
       port: lastKnownPort,
       token: lastKnownToken,
       pid: process.pid,
-      permissionMode: bridge.getPermissionMode?.() || "confirm",
+      permissionMode: getEffectivePermissionMode(),
       chatSessionId: deps.chatSessionId,
       redaction,
+      toolProfile: getToolProfile(),
     });
   }
 
@@ -411,6 +440,15 @@ function createExternalMcpController(options = {}) {
         bridge.cancelBackgroundJobsForSession(deps.chatSessionId);
       } catch {
         // Best-effort background job cancel.
+      }
+    }
+    if (typeof bridge?.cancelFleetOperations === "function") {
+      // Kill switch: External MCP fleet jobs and file requests stop with the runtime.
+      try {
+        void Promise.resolve(bridge.cancelFleetOperations("External MCP was disabled.", { scope: "external", invalidate: true }))
+          .catch(() => {});
+      } catch {
+        // Best-effort fleet cancel.
       }
     }
     if (typeof bridge?.cancelWorkerBackgroundJobsForSession === "function") {
@@ -687,6 +725,13 @@ function createExternalMcpController(options = {}) {
     if (initOptions.mcpServerBridge) {
       deps.mcpServerBridge = initOptions.mcpServerBridge;
     }
+    if (!unsubscribeFleetPolicy && typeof deps.fleetPolicy?.subscribe === "function") {
+      // Fleet settings change the advertised tool profile, permission mode and idle policy.
+      unsubscribeFleetPolicy = deps.fleetPolicy.subscribe(() => {
+        onPermissionModeChanged();
+        scheduleIdleShutdown();
+      });
+    }
     discoveryFilePath = initOptions.discoveryFilePath
       || deps.getDiscoveryFilePath(
         initOptions.userDataDir ? { userDataDir: initOptions.userDataDir } : {},
@@ -704,6 +749,10 @@ function createExternalMcpController(options = {}) {
 
   function cleanup() {
     clearIdleTimer();
+    if (unsubscribeFleetPolicy) {
+      unsubscribeFleetPolicy();
+      unsubscribeFleetPolicy = null;
+    }
     if (discoveryFilePath) {
       deps.removeDiscovery(discoveryFilePath);
     }

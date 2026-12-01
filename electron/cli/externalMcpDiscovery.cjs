@@ -11,6 +11,7 @@ function buildExternalDiscoveryPayload({
   permissionMode,
   chatSessionId,
   redaction,
+  toolProfile,
 }) {
   return {
     version: 1,
@@ -21,6 +22,8 @@ function buildExternalDiscoveryPayload({
     permissionMode: permissionMode || "confirm",
     chatSessionId: chatSessionId || "__external_mcp__",
     ...(redaction ? { redaction } : {}),
+    // "fleet" when External MCP Fleet Mode is on; older readers ignore it.
+    ...(toolProfile === "fleet" ? { toolProfile } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -58,6 +61,7 @@ function readExternalDiscovery(filePath) {
       : "__external_mcp__",
     pid: parsed.pid ?? null,
     redaction: parsed.redaction,
+    toolProfile: parsed.toolProfile === "fleet" ? "fleet" : "standard",
   };
 }
 

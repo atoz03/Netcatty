@@ -195,6 +195,17 @@ let maxIterations = 200;
 // Permission mode: 'observer' | 'confirm' | 'auto' (synced from user settings)
 let permissionMode = "confirm";
 
+// Fleet settings: External MCP permission/Fleet Mode and Catty Fleet Mode (see ./fleet/).
+const { fleetPolicy } = require("./fleet/fleetPolicy.cjs");
+let ensureHiddenMainWindowFn = null;
+let getAppLockControllerFn = null;
+let fleetIntegration = null;
+
+/** Permission mode enforced for a chat scope; External MCP may differ from the global mode. */
+function getEffectivePermissionMode(chatSessionId) {
+  return fleetPolicy.getEffectivePermissionMode(chatSessionId, permissionMode);
+}
+
 // Cached permission grants synced from renderer (confirm-mode memory table)
 let permissionGrantsSnapshot = [];
 
@@ -519,6 +530,8 @@ function init(deps) {
   if (deps.commandBlocklist) {
     commandBlocklist = deps.commandBlocklist;
   }
+  if (typeof deps.ensureHiddenMainWindow === "function") ensureHiddenMainWindowFn = deps.ensureHiddenMainWindow;
+  if (typeof deps.getAppLockController === "function") getAppLockControllerFn = deps.getAppLockController;
   try { disposeWorkerSessionClosed?.dispose?.(); } catch { /* ignore */ }
   disposeWorkerSessionClosed = null;
   // Only explicit UI/tab closes drop host_open ownership. Shell "exited"
@@ -956,11 +969,15 @@ function isChatSessionCancelled(chatSessionId) {
 
 function getActiveChatExecution(chatSessionId) {
   if (!chatSessionId) return null;
+  if (fleetPolicy.bypassesChatExecutionLock(chatSessionId)) return null;
   return activeExecChatSessions.get(chatSessionId) || null;
 }
 
 function beginChatExecution(chatSessionId, sessionId, command) {
   if (!chatSessionId) return { ok: true, release: () => {} };
+  // External MCP Fleet Mode runs commands on different sessions in parallel;
+  // per-session busy guards still serialize work on one session.
+  if (fleetPolicy.bypassesChatExecutionLock(chatSessionId)) return { ok: true, release: () => {} };
   const active = getActiveChatExecution(chatSessionId);
   if (active) {
     return {
@@ -1945,7 +1962,7 @@ function getSessionService() {
         const scopeErr = validateSessionScope(params.sessionId, params.chatSessionId, params.scopedSessionIds);
         if (scopeErr) return { ok: false, error: scopeErr };
         if (isChatSessionCancelled(params.chatSessionId)) return { ok: false, error: "Chat session is cancelled." };
-        if (permissionMode === "observer") return { ok: false, error: "Recovery is unavailable in observer mode." };
+        if (getEffectivePermissionMode(params.chatSessionId) === "observer") return { ok: false, error: "Recovery is unavailable in observer mode." };
         if (sessionIdleManager.isClosing(params.sessionId)) return { ok: false, error: "Session is closing." };
         return { ok: true };
       },
@@ -2029,6 +2046,7 @@ function getDispatchCapabilityRpc() {
       get permissionMode() {
         return permissionMode;
       },
+      getPermissionMode: (chatSessionId) => getEffectivePermissionMode(chatSessionId),
       get permissionGrantsSnapshot() {
         return permissionGrantsSnapshot;
       },
@@ -2723,6 +2741,44 @@ async function handleReadRemoteScreen(params = {}) {
 
 let builtinRpcHandlerRegistry = null;
 
+function getFleetIntegration() {
+  if (!fleetIntegration) {
+    const { createFleetMainIntegration } = require("./fleet/fleetMainIntegration.cjs");
+    fleetIntegration = createFleetMainIntegration({
+      policy: fleetPolicy,
+      getGlobalPermissionMode: () => permissionMode,
+      invokeVaultAgent: (...args) => (typeof invokeVaultAgentFn === "function"
+        ? invokeVaultAgentFn(...args)
+        : Promise.resolve({ ok: false, error: "Vault agent bridge is unavailable." })),
+      ensureHiddenMainWindow: () => (typeof ensureHiddenMainWindowFn === "function"
+        ? ensureHiddenMainWindowFn()
+        : Promise.resolve(null)),
+      getAppLockController: () => (typeof getAppLockControllerFn === "function" ? getAppLockControllerFn() : null),
+    });
+  }
+  return fleetIntegration;
+}
+
+/** Replace the fleet policy (renderer settings). Returns the normalized state. */
+function setFleetPolicy(next) {
+  const state = fleetPolicy.update(next);
+  getFleetIntegration();
+  return state;
+}
+
+function getFleetPolicy() {
+  return fleetPolicy.getState();
+}
+
+function getFleetAuditSnapshot(options) {
+  return getFleetIntegration().getAuditSnapshot(options);
+}
+
+/** Kill switch; scope "external" | "catty" | undefined (all fleet work). */
+function cancelFleetOperations(reason, options) {
+  return getFleetIntegration().cancelAll(reason, options);
+}
+
 function getBuiltinRpcHandlerRegistry() {
   if (!builtinRpcHandlerRegistry) {
     builtinRpcHandlerRegistry = buildBuiltinRpcHandlerRegistry({
@@ -2762,6 +2818,7 @@ function getBuiltinRpcHandlerRegistry() {
       }),
       "terminal.pollBulk": (params) => getJobBulkHandler().poll(params),
       "terminal.stopBulk": (params) => getJobBulkHandler().stop(params),
+      ...getFleetIntegration().handlers,
     });
   }
   return builtinRpcHandlerRegistry;
@@ -2800,7 +2857,7 @@ async function dispatchCore(method, params, approvalContext = {}) {
     : evaluatePermissionWithGrants({
     rpcMethod: method,
     surface: CAPABILITY_SURFACES.BUILTIN,
-    permissionMode,
+    permissionMode: getEffectivePermissionMode(params?.chatSessionId),
     params,
     context: {
       chatSessionCancelled: isChatSessionCancelled(params?.chatSessionId),
@@ -3063,7 +3120,7 @@ async function handleGetContext(params, approvalContext) {
   };
 }
 
-function handleGetStatus() {
+function handleGetStatus(params) {
   const cliDiscoveryFilePath = getActiveCliDiscoveryFilePath();
   // Repair the discovery pointer before reporting on it, so a mid-session
   // out-of-band deletion is visible to callers as already self-healed.
@@ -3071,7 +3128,7 @@ function handleGetStatus() {
   return {
     ok: true,
     environment: "netcatty-terminal",
-    permissionMode,
+    permissionMode: getEffectivePermissionMode(params?.chatSessionId),
     approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
     commandTimeoutMs,
     maxIterations,
@@ -3213,7 +3270,7 @@ function getExecBulkHandler() {
       getLivePermission: (params) => evaluateRpcPermission({
         rpcMethod: "netcatty/execBulk",
         surface: getCapabilitySurfaces().BUILTIN,
-        permissionMode,
+        permissionMode: getEffectivePermissionMode(params?.chatSessionId),
         params,
         context: { chatSessionCancelled: isChatSessionCancelled(params?.chatSessionId) },
       }),
@@ -3259,7 +3316,7 @@ function getJobBulkHandler() {
       getLivePermission: (params) => evaluateRpcPermission({
         rpcMethod: "netcatty/jobStartBulk",
         surface: getCapabilitySurfaces().BUILTIN,
-        permissionMode,
+        permissionMode: getEffectivePermissionMode(params?.chatSessionId),
         params,
         context: { chatSessionCancelled: isChatSessionCancelled(params?.chatSessionId) },
       }),
@@ -3334,6 +3391,11 @@ module.exports = {
   getMaxIterations,
   setPermissionMode,
   getPermissionMode,
+  getEffectivePermissionMode,
+  setFleetPolicy,
+  getFleetPolicy,
+  getFleetAuditSnapshot,
+  cancelFleetOperations,
   setPermissionGrants,
   getPermissionGrants,
   setChatSessionCancelled,

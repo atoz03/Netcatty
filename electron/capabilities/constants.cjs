@@ -42,6 +42,13 @@ const RPC_TIMEOUT_DEFAULTS = Object.freeze({
   DEFAULT_APPROVAL_TIMEOUT_MS: 110_000,
   // terminal_execute_bulk validates every target (shell probes) before it starts the clock.
   BULK_EXEC_EXTRA_MS: 10_000,
+  // fleet_exec / fleet_job answer within waitSec; the controller deducts target
+  // preparation from that budget, so waitSec + this margin covers the round trip.
+  FLEET_DEFAULT_WAIT_SEC: 40,
+  FLEET_MAX_WAIT_SEC: 100,
+  FLEET_WAIT_EXTRA_MS: 15_000,
+  // fleet_files: one SFTP round per host, bounded by the per-host timeout.
+  FLEET_FILES_TIMEOUT_MS: 150_000,
 });
 
 module.exports = {

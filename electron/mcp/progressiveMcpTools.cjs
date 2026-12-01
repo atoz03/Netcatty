@@ -32,6 +32,13 @@ const DEFERRED_MCP_TOOLSETS = Object.freeze({
     "terminal_poll_bulk",
     "terminal_stop_bulk",
   ]),
+  // Headless vault-wide SSH; the bridge refuses unless Fleet Mode is on for the caller.
+  fleet: Object.freeze([
+    "fleet_hosts",
+    "fleet_exec",
+    "fleet_job",
+    "fleet_files",
+  ]),
   sessions: Object.freeze([
     "session_reconnect",
     "session_recover",
@@ -157,7 +164,7 @@ function registerProgressiveMcpTools(server, deps, toolDefs = listMcpTools()) {
 
   server.tool(
     MCP_TOOL_LOADER_NAME,
-    "Load more Netcatty tools by category. Choose terminal_bulk, sessions, attachments, remote_desktop, sftp_advanced, vault_hosts, vault_notes, snippets, scripts, portforward, or all. Newly loaded tools appear immediately without restarting the MCP server.",
+    "Load more Netcatty tools by category. Choose terminal_bulk, fleet (headless SSH on many vault hosts; needs Fleet Mode), sessions, attachments, remote_desktop, sftp_advanced, vault_hosts, vault_notes, snippets, scripts, portforward, or all. Newly loaded tools appear immediately without restarting the MCP server.",
     {
       toolset: z.enum(LOADABLE_MCP_TOOLSET_NAMES).describe("Netcatty tool category to load"),
     },

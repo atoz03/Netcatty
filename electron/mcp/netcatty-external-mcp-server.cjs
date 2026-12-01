@@ -44,6 +44,10 @@ function main() {
   process.env.NETCATTY_MCP_TOKEN = discovery.token;
   process.env.NETCATTY_MCP_CHAT_SESSION_ID = discovery.chatSessionId || EXTERNAL_MCP_CHAT_SESSION_ID;
   process.env.NETCATTY_MCP_PERMISSION_MODE = discovery.permissionMode || "confirm";
+  // Fleet Mode advertises the compact fleet tool profile; an explicit env override wins.
+  if (!process.env.NETCATTY_MCP_PROFILE && discovery.toolProfile === "fleet") {
+    process.env.NETCATTY_MCP_PROFILE = "fleet";
+  }
 
   // Load after env is set — netcatty-mcp-server reads env at module load.
   require(path.join(__dirname, "netcatty-mcp-server.cjs"));

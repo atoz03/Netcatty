@@ -2465,5 +2465,290 @@
       "bypassesChatCancel": true
     },
     "agentKind": "global"
+  },
+  {
+    "capabilityId": "fleet.hosts",
+    "toolName": "fleet_hosts",
+    "rpcMethod": "netcatty/fleetHosts",
+    "localExecution": false,
+    "description": "Resolve a fleet selector to vault SSH hosts (no secrets). Preview fleet targets. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
+    "inputShape": {
+      "hosts": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames.",
+        "items": "string"
+      },
+      "group": {
+        "type": "string",
+        "optional": true,
+        "description": "Vault group path (includes subgroups)."
+      },
+      "tags": {
+        "type": "array",
+        "optional": true,
+        "description": "Hosts having all these tags.",
+        "items": "string"
+      },
+      "query": {
+        "type": "string",
+        "optional": true,
+        "description": "Text matched against label, hostname, user, group and tags."
+      },
+      "all": {
+        "type": "boolean",
+        "optional": true,
+        "description": "Every SSH host in the vault."
+      },
+      "exclude": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames to leave out.",
+        "items": "string"
+      },
+      "limit": {
+        "type": "number",
+        "optional": true,
+        "description": "Maximum hosts to list (default 200)."
+      }
+    },
+    "policy": {
+      "write": false,
+      "sensitiveRead": false,
+      "longRunning": false,
+      "requiresChatSession": true,
+      "bypassesObserverBlock": false,
+      "bypassesApproval": true,
+      "bypassesChatCancel": true
+    },
+    "agentKind": "global"
+  },
+  {
+    "capabilityId": "fleet.exec",
+    "toolName": "fleet_exec",
+    "rpcMethod": "netcatty/fleetExec",
+    "localExecution": false,
+    "description": "Run a shell command on many vault SSH hosts in parallel without opening tabs. Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
+    "inputShape": {
+      "command": {
+        "type": "string",
+        "optional": false,
+        "description": "POSIX shell command to run on every target host."
+      },
+      "hosts": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames.",
+        "items": "string"
+      },
+      "group": {
+        "type": "string",
+        "optional": true,
+        "description": "Vault group path (includes subgroups)."
+      },
+      "tags": {
+        "type": "array",
+        "optional": true,
+        "description": "Hosts having all these tags.",
+        "items": "string"
+      },
+      "query": {
+        "type": "string",
+        "optional": true,
+        "description": "Text matched against label, hostname, user, group and tags."
+      },
+      "all": {
+        "type": "boolean",
+        "optional": true,
+        "description": "Every SSH host in the vault."
+      },
+      "exclude": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames to leave out.",
+        "items": "string"
+      },
+      "sudo": {
+        "type": "boolean",
+        "optional": true,
+        "description": "Run as root via sudo with the host's saved login password."
+      },
+      "stdin": {
+        "type": "string",
+        "optional": true,
+        "description": "Text sent to the command's stdin."
+      },
+      "waitSec": {
+        "type": "number",
+        "optional": true,
+        "description": "Seconds to wait before returning a jobId (default 40, max 100, 0 = at once)."
+      },
+      "timeoutSec": {
+        "type": "number",
+        "optional": true,
+        "description": "Per-host timeout in seconds (default 600, max 3600)."
+      },
+      "concurrency": {
+        "type": "number",
+        "optional": true,
+        "description": "Hosts in parallel (default 16, max 64)."
+      },
+      "tailLines": {
+        "type": "number",
+        "optional": true,
+        "description": "Last N lines kept per distinct output (default 100)."
+      }
+    },
+    "policy": {
+      "write": true,
+      "sensitiveRead": false,
+      "longRunning": true,
+      "requiresChatSession": true,
+      "bypassesObserverBlock": false,
+      "bypassesApproval": true,
+      "bypassesChatCancel": false
+    },
+    "agentKind": "global"
+  },
+  {
+    "capabilityId": "fleet.job",
+    "toolName": "fleet_job",
+    "rpcMethod": "netcatty/fleetJob",
+    "localExecution": false,
+    "description": "Poll, stop or list background fleet jobs. Use the jobId returned by fleet_exec; list shows this client's jobs.",
+    "inputShape": {
+      "action": {
+        "type": "string",
+        "optional": false,
+        "description": "poll, stop or list.",
+        "enum": [
+          "poll",
+          "stop",
+          "list"
+        ]
+      },
+      "jobId": {
+        "type": "string",
+        "optional": true,
+        "description": "jobId from fleet_exec (poll and stop)."
+      },
+      "waitSec": {
+        "type": "number",
+        "optional": true,
+        "description": "poll: wait up to N seconds for completion (max 100)."
+      },
+      "tailLines": {
+        "type": "number",
+        "optional": true,
+        "description": "Last N lines kept per distinct output (default 100)."
+      }
+    },
+    "policy": {
+      "write": true,
+      "sensitiveRead": false,
+      "longRunning": false,
+      "requiresChatSession": true,
+      "bypassesObserverBlock": true,
+      "bypassesApproval": true,
+      "bypassesChatCancel": true
+    },
+    "agentKind": "global"
+  },
+  {
+    "capabilityId": "fleet.files",
+    "toolName": "fleet_files",
+    "rpcMethod": "netcatty/fleetFiles",
+    "localExecution": false,
+    "description": "List, stat, read or write one path on many vault SSH hosts over SFTP. Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
+    "inputShape": {
+      "action": {
+        "type": "string",
+        "optional": false,
+        "description": "ls, stat, read or write.",
+        "enum": [
+          "ls",
+          "stat",
+          "read",
+          "write"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "optional": false,
+        "description": "Absolute remote path."
+      },
+      "hosts": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames.",
+        "items": "string"
+      },
+      "group": {
+        "type": "string",
+        "optional": true,
+        "description": "Vault group path (includes subgroups)."
+      },
+      "tags": {
+        "type": "array",
+        "optional": true,
+        "description": "Hosts having all these tags.",
+        "items": "string"
+      },
+      "query": {
+        "type": "string",
+        "optional": true,
+        "description": "Text matched against label, hostname, user, group and tags."
+      },
+      "all": {
+        "type": "boolean",
+        "optional": true,
+        "description": "Every SSH host in the vault."
+      },
+      "exclude": {
+        "type": "array",
+        "optional": true,
+        "description": "Host ids, labels or hostnames to leave out.",
+        "items": "string"
+      },
+      "content": {
+        "type": "string",
+        "optional": true,
+        "description": "write: file content."
+      },
+      "encoding": {
+        "type": "string",
+        "optional": true,
+        "description": "Content encoding (default utf8).",
+        "enum": [
+          "utf8",
+          "base64"
+        ]
+      },
+      "mode": {
+        "type": "string",
+        "optional": true,
+        "description": "write: octal mode such as 0644."
+      },
+      "sudo": {
+        "type": "boolean",
+        "optional": true,
+        "description": "Access as root via sudo SFTP with the saved login password."
+      },
+      "maxBytes": {
+        "type": "number",
+        "optional": true,
+        "description": "read: bytes per host (default 16384, max 1048576)."
+      }
+    },
+    "policy": {
+      "write": true,
+      "sensitiveRead": false,
+      "longRunning": false,
+      "requiresChatSession": true,
+      "bypassesObserverBlock": true,
+      "bypassesApproval": true,
+      "bypassesChatCancel": false
+    },
+    "agentKind": "global"
   }
 ]

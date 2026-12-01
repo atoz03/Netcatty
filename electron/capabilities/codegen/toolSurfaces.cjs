@@ -11,6 +11,8 @@ function buildZodShape(fields) {
       type: field.type,
       optional: Boolean(field.optional),
       description: field.description || "",
+      ...(field.items ? { items: field.items } : {}),
+      ...(Array.isArray(field.enum) ? { enum: [...field.enum] } : {}),
     };
   }
   return shape;

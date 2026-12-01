@@ -1,6 +1,19 @@
 "use strict";
 
 /**
+ * Shared fleet target selector. `type: "array"` / `"boolean"` fields and
+ * string `enum`s become native schema types (MCP and Catty).
+ */
+const FLEET_SELECTOR_FIELDS = Object.freeze({
+  hosts: { type: "array", items: "string", optional: true, description: "Host ids, labels or hostnames." },
+  group: { type: "string", optional: true, description: "Vault group path (includes subgroups)." },
+  tags: { type: "array", items: "string", optional: true, description: "Hosts having all these tags." },
+  query: { type: "string", optional: true, description: "Text matched against label, hostname, user, group and tags." },
+  all: { type: "boolean", optional: true, description: "Every SSH host in the vault." },
+  exclude: { type: "array", items: "string", optional: true, description: "Host ids, labels or hostnames to leave out." },
+});
+
+/**
  * Input field definitions keyed by capability id.
  * Single source for MCP, Catty, and CLI tool schemas.
  */
@@ -466,6 +479,36 @@ const TOOL_INPUT_FIELDS = Object.freeze({
     url: { type: "string", description: "The HTTPS URL to fetch." },
     maxLength: { type: "number", optional: true, description: "Maximum characters to return (default 50000)." },
   },
+  "fleet.hosts": {
+    ...FLEET_SELECTOR_FIELDS,
+    limit: { type: "number", optional: true, description: "Maximum hosts to list (default 200)." },
+  },
+  "fleet.exec": {
+    command: { type: "string", description: "POSIX shell command to run on every target host." },
+    ...FLEET_SELECTOR_FIELDS,
+    sudo: { type: "boolean", optional: true, description: "Run as root via sudo with the host's saved login password." },
+    stdin: { type: "string", optional: true, description: "Text sent to the command's stdin." },
+    waitSec: { type: "number", optional: true, description: "Seconds to wait before returning a jobId (default 40, max 100, 0 = at once)." },
+    timeoutSec: { type: "number", optional: true, description: "Per-host timeout in seconds (default 600, max 3600)." },
+    concurrency: { type: "number", optional: true, description: "Hosts in parallel (default 16, max 64)." },
+    tailLines: { type: "number", optional: true, description: "Last N lines kept per distinct output (default 100)." },
+  },
+  "fleet.job": {
+    action: { type: "string", enum: ["poll", "stop", "list"], description: "poll, stop or list." },
+    jobId: { type: "string", optional: true, description: "jobId from fleet_exec (poll and stop)." },
+    waitSec: { type: "number", optional: true, description: "poll: wait up to N seconds for completion (max 100)." },
+    tailLines: { type: "number", optional: true, description: "Last N lines kept per distinct output (default 100)." },
+  },
+  "fleet.files": {
+    action: { type: "string", enum: ["ls", "stat", "read", "write"], description: "ls, stat, read or write." },
+    path: { type: "string", description: "Absolute remote path." },
+    ...FLEET_SELECTOR_FIELDS,
+    content: { type: "string", optional: true, allowEmpty: true, description: "write: file content." },
+    encoding: { type: "string", enum: ["utf8", "base64"], optional: true, description: "Content encoding (default utf8)." },
+    mode: { type: "string", optional: true, description: "write: octal mode such as 0644." },
+    sudo: { type: "boolean", optional: true, description: "Access as root via sudo SFTP with the saved login password." },
+    maxBytes: { type: "number", optional: true, description: "read: bytes per host (default 16384, max 1048576)." },
+  },
 });
 
 /** Long-form model guidance appended to terminal tool descriptions from catalog. */
@@ -522,6 +565,14 @@ const MODEL_DESCRIPTION_HINTS = Object.freeze({
     "Use this for graphical VNC or RDP sessions (which have no text PTY). Start with a full-screen standard capture; pass grid=\"true\" when you need precise 0-1000 coordinates before clicking with remote_desktop_act. If small dialog or log text is hard to read, re-call with cropX/cropY/cropWidth/cropHeight (0-1000 permille coordinates) and quality=\"high\" for a crisp 1:1 native-pixel zoom.",
   "harness.remote_desktop.act":
     "Use this to interact with graphical VNC or RDP sessions (which have no text PTY). Always inspect the screen first with remote_desktop_read_screen (pass grid=\"true\" for exact 0-1000 coordinates). Batch up to 12 logical steps per call (for example click an input field, type text, and press Enter). By default a post-action verification screenshot is captured automatically after settleMs; inspect it before acting again. High-risk OS chords (Ctrl+Alt+Del, Alt+F4, Win+R, Win+L, Ctrl+Shift+Esc, Cmd+Q) always require explicit user confirmation. If USER_PREEMPTED, AI_READ_BLOCKED, or SESSION_VIEW_ONLY is returned, stop and check with the user.",
+  "fleet.hosts":
+    "Preview fleet targets. Selectors: hosts plus hosts matching every given filter (group, tags, query; all = no filter), minus exclude.",
+  "fleet.exec":
+    "Same selectors as fleet_hosts. Non-zero exits are normal results; identical outputs are grouped by status. If the job outlives waitSec, poll its jobId with fleet_job.",
+  "fleet.job":
+    "Use the jobId returned by fleet_exec; list shows this client's jobs.",
+  "fleet.files":
+    "Same selectors as fleet_hosts. Identical results are grouped; read returns at most maxBytes per host.",
 });
 
 module.exports = {

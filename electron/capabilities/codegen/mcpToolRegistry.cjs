@@ -20,11 +20,42 @@ const SFTP_WRITE_TOOLS = new Set([
   "sftp_chmod",
 ]);
 
-function buildZodField(field) {
-  let schema = field.type === "number" ? z.number() : z.string();
-  if (field.type === "number") {
-    schema = schema.int().min(0);
+/** Some MCP clients send arrays as JSON text or comma lists; accept both. */
+function coerceStringArray(value) {
+  if (typeof value !== "string") return value;
+  const text = value.trim();
+  if (!text) return [];
+  if (text.startsWith("[")) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return value;
+    }
   }
+  return text.split(",").map((entry) => entry.trim()).filter(Boolean);
+}
+
+function coerceBoolean(value) {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return value;
+}
+
+function buildBaseZodField(field) {
+  switch (field.type) {
+    case "number":
+      return z.number().int().min(0);
+    case "boolean":
+      return z.preprocess(coerceBoolean, z.boolean());
+    case "array":
+      return z.preprocess(coerceStringArray, z.array(field.items === "number" ? z.number() : z.string()));
+    default:
+      return Array.isArray(field.enum) && field.enum.length > 0 ? z.enum(field.enum) : z.string();
+  }
+}
+
+function buildZodField(field) {
+  let schema = buildBaseZodField(field);
   if (field.description) {
     schema = schema.describe(field.description);
   }
@@ -86,6 +117,9 @@ const TERMINAL_EXECUTE_NO_OUTPUT_TEXT = "Command completed (no output)";
 // Kept as a literal to avoid a capabilities -> bridges dependency; a test
 // asserts the two stay in sync.
 const SHELL_READINESS_UNKNOWN_CODE = "SHELL_READINESS_UNKNOWN";
+
+// Tools whose generic JSON result is returned without indentation.
+const COMPACT_RESULT_TOOLS = new Set(["fleet_hosts", "fleet_exec", "fleet_job", "fleet_files"]);
 
 /**
  * Format terminal_execute for MCP clients.
@@ -264,7 +298,8 @@ function createToolHandler(toolDef, deps) {
       };
     }
     return {
-      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      // Fleet results are budgeted to ~48 KB; compact JSON keeps them that way.
+      content: [{ type: "text", text: JSON.stringify(result, null, COMPACT_RESULT_TOOLS.has(mcpTool) ? 0 : 2) }],
     };
   };
 }
@@ -286,8 +321,10 @@ function registerMcpTools(server, deps, tools = listMcpTools()) {
 }
 
 module.exports = {
+  buildZodField,
   buildZodSchema,
   buildZodShapeObject,
+  createToolHandler,
   isEmptyMcpInputShape,
   formatRpcError,
   formatTerminalExecuteResult,

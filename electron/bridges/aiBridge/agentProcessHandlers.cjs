@@ -123,6 +123,47 @@ function registerAgentProcessHandlers(ctx) {
     return { ok: true };
   });
 
+  // Fleet settings: External MCP permission/Fleet Mode, Catty Fleet Mode, fleet blocklist.
+  ipcMain.handle("netcatty:ai:mcp:set-fleet-policy", async (event, payload) => {
+    if (!validateSenderOrSettings(event)) return { ok: false, error: "Unauthorized IPC sender" };
+    const policy = payload?.policy;
+    if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
+      return { ok: false, error: "policy must be an object" };
+    }
+    const next = { ...policy };
+    if (Array.isArray(next.fleetCommandBlocklist)) {
+      next.fleetCommandBlocklist = next.fleetCommandBlocklist.filter((pattern) => {
+        if (typeof pattern !== "string") return false;
+        try {
+          new RegExp(pattern, "i");
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    }
+    const state = mcpServerBridge.setFleetPolicy(next);
+    return {
+      ok: true,
+      policy: {
+        externalPermissionMode: state.externalPermissionMode,
+        externalFleetMode: state.externalFleetMode,
+        cattyFleetMode: state.cattyFleetMode,
+        fleetCommandBlocklistCount: state.fleetCommandBlocklist.length,
+      },
+    };
+  });
+
+  ipcMain.handle("netcatty:ai:mcp:get-fleet-audit", async (event, payload) => {
+    if (!validateSenderOrSettings(event)) return { ok: false, error: "Unauthorized IPC sender" };
+    return mcpServerBridge.getFleetAuditSnapshot({ limit: payload?.limit });
+  });
+
+  ipcMain.handle("netcatty:ai:mcp:cancel-fleet", async (event) => {
+    if (!validateSenderOrSettings(event)) return { ok: false, error: "Unauthorized IPC sender" };
+    return mcpServerBridge.cancelFleetOperations("Stopped from Netcatty settings.", {});
+  });
+
   ipcMain.handle("netcatty:ai:mcp:set-tool-integration-mode", async (event, { mode }) => {
     if (!validateSenderOrSettings(event)) return { ok: false, error: "Unauthorized IPC sender" };
     const validModes = ["mcp", "skills"];

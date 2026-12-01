@@ -34,6 +34,11 @@ const MCP_BRIDGE_BUILTIN_CAPABILITY_IDS = [
   "terminal.startBulk",
   "terminal.pollBulk",
   "terminal.stopBulk",
+  // Spread in from the fleet integration (electron/bridges/fleet/fleetMainIntegration.cjs).
+  "fleet.hosts",
+  "fleet.exec",
+  "fleet.job",
+  "fleet.files",
 ];
 
 test("buildBuiltinRpcHandlerRegistry maps catalog builtin rpcMethod to handlers", () => {

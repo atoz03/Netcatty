@@ -10,7 +10,22 @@ const {
   RPC_TIMEOUT_BUFFER_MS,
   DEFAULT_APPROVAL_TIMEOUT_MS,
   BULK_EXEC_EXTRA_MS,
+  FLEET_DEFAULT_WAIT_SEC,
+  FLEET_MAX_WAIT_SEC,
+  FLEET_WAIT_EXTRA_MS,
+  FLEET_FILES_TIMEOUT_MS,
 } = RPC_TIMEOUT_DEFAULTS;
+
+/** Fleet RPCs carry their own wait budget instead of the terminal command timeout. */
+function resolveFleetRpcTimeoutMs(capabilityId, params, defaultRpcTimeoutMs) {
+  if (capabilityId === "fleet.files") return Math.max(defaultRpcTimeoutMs, FLEET_FILES_TIMEOUT_MS);
+  if (capabilityId === "fleet.hosts") return Math.max(defaultRpcTimeoutMs, 60_000);
+  const requested = Number(params?.waitSec);
+  const waitSec = Number.isFinite(requested) && requested >= 0
+    ? Math.min(FLEET_MAX_WAIT_SEC, requested)
+    : FLEET_DEFAULT_WAIT_SEC;
+  return Math.max(defaultRpcTimeoutMs, waitSec * 1000 + FLEET_WAIT_EXTRA_MS);
+}
 
 function isLongRunningRpcMethod(method, surface = CAPABILITY_SURFACES.BUILTIN) {
   const capability = getCapabilityByRpcMethod(method, surface);
@@ -34,9 +49,13 @@ function resolveRpcTimeoutMs(
     defaultApprovalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS,
     defaultRpcTimeoutMs = DEFAULT_RPC_TIMEOUT_MS,
     timeoutBufferMs = RPC_TIMEOUT_BUFFER_MS,
+    params = null,
   } = {},
 ) {
   const capabilityId = getCapabilityByRpcMethod(method, surface)?.id;
+  if (typeof capabilityId === "string" && capabilityId.startsWith("fleet.")) {
+    return resolveFleetRpcTimeoutMs(capabilityId, params, defaultRpcTimeoutMs);
+  }
   // Bulk starts validate every target (shell probes) before anything runs.
   const bulkExtraMs = capabilityId === "terminal.executeBulk" || capabilityId === "terminal.startBulk"
     ? BULK_EXEC_EXTRA_MS

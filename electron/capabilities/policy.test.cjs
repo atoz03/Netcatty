@@ -43,6 +43,10 @@ test("builtin write methods match legacy mcpServerBridge write set", () => {
     "netcatty/jobStop",
     "netcatty/jobStartBulk",
     "netcatty/jobStopBulk",
+    // Fleet Mode tools (approval-free by policy; observer still blocks fleetExec).
+    "netcatty/fleetExec",
+    "netcatty/fleetJob",
+    "netcatty/fleetFiles",
   ];
   assert.deepEqual(new Set(legacyWriteMethods), BUILTIN_WRITE_RPC_METHODS);
 });

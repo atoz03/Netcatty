@@ -2897,6 +2897,7 @@ module.exports = {
   clearSftpEncodingStateByPrefix,
   openSftpForSession,
   openSftp,
+  connectSudoSftp,
   _createRendererSftpOwnershipForTests: createRendererSftpOwnership,
   listSftp,
   realpathSftp,

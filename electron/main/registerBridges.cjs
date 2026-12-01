@@ -269,6 +269,7 @@ function createBridgeRegistrar(context) {
     crashLogBridge,
     ptyProcessTree,
     ensureMainWindow,
+    ensureHiddenMainWindow,
     getOauthBridge,
     getGithubAuthBridge,
     getGoogleAuthBridge,
@@ -637,7 +638,11 @@ function createBridgeRegistrar(context) {
       ...deps,
       getAppLockController,
     });
-    aiBridge.init(deps);
+    aiBridge.init({
+      ...deps,
+      ensureHiddenMainWindow,
+      getAppLockController,
+    });
     crashLogBridge.init(deps);
   
     // Initialize compress upload bridge with transferBridge dependency

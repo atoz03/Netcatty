@@ -1649,6 +1649,13 @@ function registerHandlers(ipcMain, options = {}) {
     // Register the SSH host key verification response handler
     hostKeyVerifier.registerHandler(ipcMain);
   }
+  // Headless fleet SSH: forwarded to the worker in main, served locally in the worker.
+  require("./fleet/registerFleetBridge.cjs").registerFleetBridge(ipcMain, {
+    terminalWorkerManager,
+    startConnection: startSSHSession,
+    cancelConnection: cancelTestConnection,
+    prepareOptions: (options) => require("./sshBridge/startSession.cjs").prepareAgentForwardingOptions(options, getAvailableForwardingAgentSocket),
+  });
   ipcMain.handle("netcatty:key:generate", generateKeyPair);
   ipcMain.handle("netcatty:test-connection", testConnection);
   ipcMain.handle("netcatty:test-connection:cancel", (_event, sessionId) => cancelTestConnection(sessionId));

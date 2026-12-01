@@ -647,6 +647,7 @@ const registerBridges = createBridgeRegistrar({
   crashLogBridge,
   ptyProcessTree,
   ensureMainWindow: createAndShowMainWindow,
+  ensureHiddenMainWindow: () => ensureHiddenMainWindow(),
   getOauthBridge,
   getGithubAuthBridge,
   getGoogleAuthBridge,
@@ -726,6 +727,28 @@ function waitForWindowToShow(win) {
 }
 
 let mainWindowStartupPromise = null;
+// Set only for the synchronous part of a createAndShowMainWindow() call.
+let nextMainWindowStartsHidden = false;
+
+/**
+ * Fleet tools need the vault renderer. Reuse any main window without focusing
+ * it, or create one hidden (App Lock fresh-session rules still apply).
+ */
+async function ensureHiddenMainWindow() {
+  let win = getReusableMainWindow({ getWindowManager });
+  if (!win) {
+    nextMainWindowStartsHidden = true;
+    let pending;
+    try {
+      pending = createAndShowMainWindow();
+    } finally {
+      nextMainWindowStartsHidden = false;
+    }
+    win = await pending;
+  }
+  await getWindowManager().waitForRendererReady(win, { timeoutMs: 30000 });
+  return win;
+}
 
 async function createAndShowMainWindow() {
   if (mainWindowStartupPromise) return mainWindowStartupPromise;
@@ -749,7 +772,9 @@ async function createAndShowMainWindow() {
     return existingWin;
   }
 
-  const startHidden = consumeColdStartHiddenLaunch();
+  // Always consume the cold-start latch; a fleet request may also ask for hidden.
+  const coldStartHidden = consumeColdStartHiddenLaunch();
+  const startHidden = coldStartHidden || nextMainWindowStartsHidden;
 
   mainWindowStartupPromise = (async () => {
     processErrorController.beginMainWindowStartup();

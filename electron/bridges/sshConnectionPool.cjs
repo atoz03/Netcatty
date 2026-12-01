@@ -54,6 +54,7 @@ const LEASE_KINDS = Object.freeze({
   transfer: "transfer",
   forward: "forward",
   monitor: "monitor",
+  exec: "exec",
 });
 
 /** @type {Map<string, object>} transportId -> transport */

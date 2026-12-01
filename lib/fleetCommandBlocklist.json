@@ -1,0 +1,12 @@
+{
+  "patterns": [
+    "\\bmkfs\\b",
+    "\\bdd\\b[^\\n;&|]*\\bof=/dev/(?!null\\b|zero\\b|stdout\\b|stderr\\b|fd/)",
+    ">\\s*/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)",
+    ":\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:",
+    "\\bchmod\\s+(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)\\s+0?777\\s+/(?=\\s|$|[;&|])",
+    "\\bmv\\s+/(?=\\s)",
+    "\\brm\\s+(?:-{1,2}[\\w-]+\\s+)*/\\*?(?=\\s|$|[;&|])",
+    "--no-preserve-root\\b"
+  ]
+}

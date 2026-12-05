@@ -21,6 +21,7 @@ import {
   type SyncResult,
   type SyncHistoryEntry,
   type ConvergentFieldConflict,
+  type ConvergentPayloadApplier,
   type WebDAVConfig,
   type S3Config,
   formatLastSync,
@@ -52,11 +53,6 @@ import {
 // ============================================================================
 // Types
 // ============================================================================
-
-type ConvergentPayloadApplier = (
-  payload: SyncPayload,
-  commitReplica: () => Promise<void>,
-) => Promise<void>;
 
 interface CloudSyncRunOptions {
   overrideShrink?: boolean;
@@ -142,18 +138,12 @@ export interface CloudSyncHook {
   resolveConvergentConflict: (
     addressKey: string,
     candidateDot: string,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ) => Promise<{ payload: SyncPayload; results: Map<CloudProvider, SyncResult> }>;
   downgradeConvergentSync: (
     confirmed: boolean,
     buildLocalPayload: () => SyncPayload | Promise<SyncPayload>,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ) => Promise<Map<CloudProvider, SyncResult>>;
 
   // Gist Revision History
@@ -873,10 +863,7 @@ export const useCloudSync = (): CloudSyncHook => {
   const resolveConvergentConflictWithUnlock = useCallback(async (
     addressKey: string,
     candidateDot: string,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ) => {
     await ensureUnlocked();
     // Collect live sidecars so conflict apply/upload does not revert plugin
@@ -920,10 +907,7 @@ export const useCloudSync = (): CloudSyncHook => {
   const downgradeConvergentSyncWithUnlock = useCallback(async (
     confirmed: boolean,
     buildLocalPayload: () => SyncPayload | Promise<SyncPayload>,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ) => {
     await ensureUnlocked();
     return manager.downgradeConvergentSync(confirmed, buildLocalPayload, applyPayload);

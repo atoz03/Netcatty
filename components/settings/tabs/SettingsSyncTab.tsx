@@ -1,11 +1,17 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import type { PortForwardingRule } from "../../../domain/models";
-import type { SyncPayload } from "../../../domain/sync";
+import type {
+  SyncAppliedPayload,
+  SyncApplyContext,
+  SyncPayload,
+} from "../../../domain/sync";
 import {
   buildCloudSyncPayload,
   prepareSyncPayloadApply,
   getEffectivePortForwardingRulesForSync,
   prepareLocalVaultPayloadApply,
+  prepareRebasedPayloadApply,
+  type PreparedRebasedPayloadApply,
 } from "../../../application/syncPayload";
 import { applyProtectedSyncPayload } from "../../../application/localVaultBackups";
 import type { SyncableVaultData } from "../../../application/syncPayload";
@@ -40,6 +46,14 @@ export default function SettingsSyncTab(props: {
     return buildCloudSyncPayload(vault, getEffectivePortForwardingRules());
   }, [vault, getEffectivePortForwardingRules]);
 
+  // Appliers live for many renders but must read the newest vault when they
+  // rebase an incoming payload, so they go through a ref rather than the
+  // closure of the render that created them.
+  const onBuildPayloadRef = useRef(onBuildPayload);
+  useEffect(() => {
+    onBuildPayloadRef.current = onBuildPayload;
+  }, [onBuildPayload]);
+
   const onBuildLocalPayload = useCallback(async (): Promise<SyncPayload> => {
     const effectiveKnownHosts = getEffectiveKnownHosts(vault.knownHosts);
     const { buildLocalVaultPayloadAsync } = await import('../../../application/syncPayload');
@@ -59,34 +73,74 @@ export default function SettingsSyncTab(props: {
     [importDataFromString, importPortForwardingRules, onSettingsApplied, vault.hosts],
   );
 
+  // Settings-window appliers write the whole vault too, so they rebase the
+  // incoming payload over edits made after the cycle captured its snapshot.
+  // `onBuildPayload` is the same builder the captured payload came from.
+  // This window's captured payload is always built by `onBuildPayload`, so the
+  // freshness reader defaults to it when the caller does not supply one.
+  const withFreshLocalReader = useCallback(
+    (context: SyncApplyContext | undefined): SyncApplyContext | undefined =>
+      context?.capturedPayload && !context.readLiveLocalPayload
+        ? { ...context, readLiveLocalPayload: () => onBuildPayloadRef.current() }
+        : context,
+    [],
+  );
+
   const onApplyPayload = useCallback(
-    (payload: SyncPayload) =>
-      applyProtectedSyncPayload({
+    async (
+      payload: SyncPayload,
+      context?: SyncApplyContext,
+    ): Promise<SyncAppliedPayload> => {
+      let prepared: PreparedRebasedPayloadApply | null = null;
+      await applyProtectedSyncPayload({
         buildPreApplyPayload: onBuildLocalPayload,
-        prepareApply: () => onPrepareMigrationPayload(payload),
+        prepareApply: async () => {
+          prepared = await prepareRebasedPayloadApply(
+            withFreshLocalReader(context),
+            payload,
+            (toApply) => onPrepareMigrationPayload(toApply),
+          );
+          return (prepared as PreparedRebasedPayloadApply).apply;
+        },
         translateProtectiveBackupFailure: (message) =>
           t("cloudSync.localBackups.protectiveBackupFailed", { message }),
-      }),
-    [onPrepareMigrationPayload, onBuildLocalPayload, t],
+      });
+      const applied = prepared ? (prepared as PreparedRebasedPayloadApply).appliedPayload() : payload;
+      return applied !== payload ? applied : undefined;
+    },
+    [onPrepareMigrationPayload, onBuildLocalPayload, withFreshLocalReader, t],
   );
 
   const onApplyConvergentPayload = useCallback(
-    (
+    async (
       payload: SyncPayload,
       commitReplica: () => Promise<void>,
-    ) => applyProtectedSyncPayload({
-      buildPreApplyPayload: onBuildLocalPayload,
-      prepareApply: async () => {
-        const applyPreparedPayload = await onPrepareMigrationPayload(payload);
-        return async () => {
-          await applyPreparedPayload();
-          await commitReplica();
-        };
-      },
-      translateProtectiveBackupFailure: (message) =>
-        t("cloudSync.localBackups.protectiveBackupFailed", { message }),
-    }),
-    [onPrepareMigrationPayload, onBuildLocalPayload, t],
+      context?: SyncApplyContext,
+    ): Promise<SyncAppliedPayload> => {
+      let prepared: PreparedRebasedPayloadApply | null = null;
+      await applyProtectedSyncPayload({
+        buildPreApplyPayload: onBuildLocalPayload,
+        prepareApply: async () => {
+          prepared = await prepareRebasedPayloadApply(
+            withFreshLocalReader(context),
+            payload,
+            async (toApply) => {
+              const applyPreparedPayload = await onPrepareMigrationPayload(toApply);
+              return async () => {
+                await applyPreparedPayload();
+                await commitReplica();
+              };
+            },
+          );
+          return (prepared as PreparedRebasedPayloadApply).apply;
+        },
+        translateProtectiveBackupFailure: (message) =>
+          t("cloudSync.localBackups.protectiveBackupFailed", { message }),
+      });
+      const applied = prepared ? (prepared as PreparedRebasedPayloadApply).appliedPayload() : payload;
+      return applied !== payload ? applied : undefined;
+    },
+    [onPrepareMigrationPayload, onBuildLocalPayload, withFreshLocalReader, t],
   );
 
   const onApplyLocalPayload = useCallback(

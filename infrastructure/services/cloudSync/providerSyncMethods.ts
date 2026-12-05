@@ -16,6 +16,7 @@ import type GitHubAdapter from '../adapters/GitHubAdapter';
 import type {
   CloudProvider,
   ConflictResolution,
+  ConvergentPayloadApplier,
   RemoteSyncPayload,
   SyncedFile,
   SyncFileMeta,
@@ -363,10 +364,7 @@ export async function syncToProviderImpl(this: any,
   payload: SyncPayload,
   opts: {
     overrideShrink?: boolean;
-    applyConvergentPayload?: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>;
+    applyConvergentPayload?: ConvergentPayloadApplier;
   } = {},
 ): Promise<SyncResult> {
     const convergentConfig = getConvergentSyncLocalConfig();

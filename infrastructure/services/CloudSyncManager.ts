@@ -31,6 +31,7 @@ import {
   type ConvergentProviderBaselineV2,
   type ConvergentReplicaRecordV2,
   type ConvergentFieldConflict,
+  type ConvergentPayloadApplier,
 } from '../../domain/sync';
 import type { CloudSyncConflictAction, CloudSyncStrategy } from '../../domain/syncStrategy';
 import { materializeConvergentSyncState } from '../../domain/convergentSync';
@@ -720,10 +721,7 @@ export class CloudSyncManager {
     payload: SyncPayload,
     opts: {
       overrideShrink?: boolean;
-      applyConvergentPayload?: (
-        payload: SyncPayload,
-        commitReplica: () => Promise<void>,
-      ) => Promise<void>;
+      applyConvergentPayload?: ConvergentPayloadApplier;
       signal?: AbortSignal;
     } = {},
   ): Promise<SyncResult> {
@@ -825,10 +823,7 @@ export class CloudSyncManager {
     opts: {
       overrideShrink?: boolean;
       conflictActionOverride?: CloudSyncConflictAction;
-      applyConvergentPayload?: (
-        payload: SyncPayload,
-        commitReplica: () => Promise<void>,
-      ) => Promise<void>;
+      applyConvergentPayload?: ConvergentPayloadApplier;
       signal?: AbortSignal;
     } = {},
   ): Promise<Map<CloudProvider, SyncResult>> {
@@ -957,10 +952,7 @@ export class CloudSyncManager {
   async resolveConvergentConflict(
     addressKey: string,
     candidateDot: string,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
     options?: {
       pluginSidecars?: SyncPayload['pluginSidecars'];
       aiSessions?: SyncPayload['aiSessions'];
@@ -982,10 +974,7 @@ export class CloudSyncManager {
   async downgradeConvergentSync(
     confirmed: boolean,
     buildLocalPayload: () => SyncPayload | Promise<SyncPayload>,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ): Promise<Map<CloudProvider, SyncResult>> {
     return downgradeConvergentSyncImpl.call(this, confirmed, buildLocalPayload, applyPayload);
   }
@@ -997,10 +986,7 @@ export class CloudSyncManager {
   /** Caller must already hold the convergent Web Lock. */
   async syncConvergentProvidersUnderLock(
     payload: SyncPayload,
-    applyPayload: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>,
+    applyPayload: ConvergentPayloadApplier,
   ): Promise<Map<CloudProvider, SyncResult>> {
     return syncConvergentProvidersUnlockedImpl.call(this, payload, { applyPayload });
   }

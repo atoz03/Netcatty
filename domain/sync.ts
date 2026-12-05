@@ -713,6 +713,57 @@ export interface RemoteSyncPayload {
 }
 
 /**
+ * Context for writing a synced payload into the live vault.
+ *
+ * `capturedPayload` is the snapshot the running cycle started from. Every sync
+ * apply overwrites the whole vault, and a cycle spends seconds on network round
+ * trips before it writes, so appliers rebase the incoming payload over whatever
+ * the user changed in that window instead of reverting it.
+ */
+export interface SyncApplyContext {
+  capturedPayload?: SyncPayload;
+  /**
+   * Rebuilds the local payload with the *same* builder that produced
+   * `capturedPayload`. Appliers must not compare against a differently shaped
+   * payload (portable vs. backup credentials), so the rebase only runs when the
+   * caller supplies this reader.
+   */
+  readLiveLocalPayload?: ReadLiveLocalPayload;
+  /** Keep one-sided deletions, matching `smartMergePreserve` cycles. */
+  preserveDeletions?: boolean;
+}
+
+/**
+ * Rebuilds the current local sync payload on demand.
+ *
+ * A sync cycle captures its payload before any network round trip and later
+ * writes its merged result over the whole vault. Re-reading the payload with the
+ * same builder immediately before that write is the only way to see edits the
+ * user made while the cycle ran.
+ */
+export type ReadLiveLocalPayload = () => SyncPayload | Promise<SyncPayload>;
+
+/**
+ * The payload an applier actually wrote, or `void` when it applied as given.
+ * Returning a different payload tells the caller that mid-cycle local edits
+ * were folded back in, so they are still pending an upload.
+ */
+export type SyncAppliedPayload = SyncPayload | void;
+
+/** Writes a converged payload and commits its replica atomically. */
+export type ConvergentPayloadApplier = (
+  payload: SyncPayload,
+  commitReplica: () => Promise<void>,
+  context?: SyncApplyContext,
+) => Promise<SyncAppliedPayload>;
+
+/** Writes a payload selected by the legacy (non-convergent) sync path. */
+export type RemotePayloadApplier = (
+  payload: SyncPayload,
+  context?: SyncApplyContext,
+) => SyncAppliedPayload | Promise<SyncAppliedPayload>;
+
+/**
  * Conflict information for UI
  */
 export interface ConflictInfo {

@@ -26,7 +26,7 @@ import {
 import { useI18n } from '../../application/i18n/I18nProvider';
 
 
-import { type SyncPayload } from '../../domain/sync';
+import type { RemotePayloadApplier } from '../../domain/sync';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -36,7 +36,7 @@ import { toast } from '../ui/toast';
 
 // ============================================================================
 interface LocalBackupsPanelProps {
-    onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
+    onApplyPayload: RemotePayloadApplier;
     /**
      * When true, the panel hides the Restore button entirely — e.g. while the
      * master key has not been configured yet, a restore would land credentials

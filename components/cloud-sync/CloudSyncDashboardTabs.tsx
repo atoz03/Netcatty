@@ -4,7 +4,7 @@ import type {
   CloudProvider,
   ConvergentFieldConflict,
   ConvergentMigrationPreview,
-  SyncPayload,
+  RemotePayloadApplier,
 } from '../../domain/sync';
 import { isBuiltinCloudProvider } from '../../domain/sync';
 import { isPluginCloudProviderId } from '../../domain/cloudProviderIds';
@@ -46,8 +46,8 @@ interface CloudSyncDashboardTabsProps {
   openS3Dialog: () => void;
   handleOpenHistory: () => Promise<void>;
   handleSync: (provider: CloudProvider) => Promise<void>;
-  onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
-  onApplyLocalPayload?: (payload: SyncPayload) => void | Promise<void>;
+  onApplyPayload: RemotePayloadApplier;
+  onApplyLocalPayload?: RemotePayloadApplier;
   setShowClearLocalDialog: Dispatch<SetStateAction<boolean>>;
   convergentConfig: { enabled: boolean; initialized: boolean };
   convergentPreview: ConvergentMigrationPreview | null;

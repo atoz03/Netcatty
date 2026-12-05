@@ -1,4 +1,5 @@
 import { withHostsSanitizedForSync, type SyncPayload } from '../sync';
+import { mergeSyncPayloads } from '../syncMerge';
 import { normalizeJsonValue } from './json';
 import { encodeSettingPath } from './serialization';
 import { applyConvergentMutations } from './state';
@@ -230,4 +231,31 @@ export function applyLegacySyncPayload(
     diffLegacySyncPayload(baseline, legacy),
     now,
   );
+}
+
+/**
+ * Fold edits that landed while a sync cycle was in flight back over the payload
+ * that cycle wants to write.
+ *
+ * Every apply path overwrites the whole vault with a snapshot the cycle captured
+ * before seconds of network round trips, so writing it unchanged silently
+ * reverts whatever the user changed in the meantime. Rebasing keeps the newest
+ * local values and every remote addition: `captured` is the payload the cycle
+ * started from, `live` is what the vault holds now, and `incoming` is what the
+ * cycle converged to. The surviving local values are re-derived as ordinary
+ * local writes by the next cycle, which pushes them.
+ *
+ * Returns `incoming` unchanged (same reference) when the vault did not move, so
+ * callers can detect whether anything was rebased.
+ */
+export function rebaseSyncPayloadOverLiveLocalEdits(
+  captured: SyncPayload,
+  live: SyncPayload,
+  incoming: SyncPayload,
+  options?: { preserveDeletions?: boolean },
+): SyncPayload {
+  if (cloudSyncPayloadsEqual(captured, live)) return incoming;
+  return mergeSyncPayloads(captured, live, incoming, {
+    preserveDeletions: options?.preserveDeletions === true,
+  }).payload;
 }

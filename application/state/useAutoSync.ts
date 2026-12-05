@@ -19,7 +19,15 @@ import {
   healPoisonedSecretsForMerge,
   stripSyncPayloadEncryptedCredentials,
 } from '../../domain/credentials';
-import { isProviderReadyForSync, SYNC_STORAGE_KEYS, type CloudProvider, type SyncPayload } from '../../domain/sync';
+import {
+  isProviderReadyForSync,
+  SYNC_STORAGE_KEYS,
+  type CloudProvider,
+  type ConvergentPayloadApplier,
+  type RemotePayloadApplier,
+  type SyncApplyContext,
+  type SyncPayload,
+} from '../../domain/sync';
 import { mergeSyncPayloads } from '../../domain/syncMerge';
 import { materializeSyncPayloadFromConvergentState } from '../../domain/convergentSync';
 import {
@@ -91,11 +99,8 @@ interface AutoSyncConfig {
   startupReady?: boolean;
 
   // Callbacks
-  onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
-  onApplyConvergentPayload: (
-    payload: SyncPayload,
-    commitReplica: () => Promise<void>,
-  ) => Promise<void>;
+  onApplyPayload: RemotePayloadApplier;
+  onApplyConvergentPayload: ConvergentPayloadApplier;
 }
 
 // Get manager singleton for direct state access
@@ -339,6 +344,22 @@ export const useAutoSync = (config: AutoSyncConfig) => {
     const payload = await buildPayload();
     return getSyncPayloadDataHash(payload);
   }, [buildPayload]);
+
+  // `buildPayload` closes over live React state so its identity flips on every
+  // vault edit; a sync cycle that is already running would keep reading pre-edit
+  // state. Route it through a ref so appliers that fold mid-cycle edits over an
+  // incoming payload (and `checkRemoteVersion`) read the newest builder.
+  const buildPayloadRef = useRef(buildPayload);
+  useEffect(() => {
+    buildPayloadRef.current = buildPayload;
+  }, [buildPayload]);
+  const applyContextFor = useCallback((captured: SyncPayload): SyncApplyContext => ({
+    capturedPayload: captured,
+    preserveDeletions: isPreserveDeletionsStrategy(manager.getState().syncStrategy),
+    // Same builder that produced `captured`: comparing a differently shaped
+    // payload would invent local edits that never happened.
+    readLiveLocalPayload: () => buildPayloadRef.current(),
+  }), []);
   
   // Sync now handler - get fresh state directly from manager
   const syncNow = useCallback(async (options?: SyncNowOptions): Promise<boolean> => {
@@ -490,10 +511,16 @@ export const useAutoSync = (config: AutoSyncConfig) => {
       const allProvidersSynced = resultList.length > 0
         && resultList.every((result) => result.success);
 
+      // The legacy path writes the merged payload over the whole vault too, so
+      // the applier rebases it over edits made after this cycle captured
+      // `payload`; the applied result reports whether anything was rebased.
+      let rebasedLocalEdits = false;
+      const applyContext = applyContextFor(payload);
       for (const result of resultList) {
         if (result.mergedPayload && !result.mergedPayloadApplied) {
           const portableMerged = stripSyncPayloadEncryptedCredentials(result.mergedPayload);
-          await Promise.resolve(onApplyPayload(portableMerged));
+          const applied = await Promise.resolve(onApplyPayload(portableMerged, applyContext));
+          if (applied && applied !== portableMerged) rebasedLocalEdits = true;
           if (result.remoteFile) {
             await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
               recordDownload: true,
@@ -521,7 +548,7 @@ export const useAutoSync = (config: AutoSyncConfig) => {
       commitPluginSidecarsAfterSuccessfulSync(payload, resultList);
 
       lastSyncedDataRef.current = dataHash;
-      manager.setPendingLocalSync(false);
+      manager.setPendingLocalSync(rebasedLocalEdits || manager.getState().pendingLocalSync);
 
       // Successful sync implies a successful per-provider
       // `checkProviderConflict` (which inspects remote) — equivalent
@@ -550,7 +577,7 @@ export const useAutoSync = (config: AutoSyncConfig) => {
     } finally {
       isSyncRunningRef.current = false;
     }
-  }, [enabled, sync, buildPayload, onApplyConvergentPayload, onApplyPayload, t]);
+  }, [enabled, sync, buildPayload, onApplyConvergentPayload, onApplyPayload, applyContextFor, t]);
 
   const syncNowRef = useRef(syncNow);
   useEffect(() => {
@@ -591,13 +618,6 @@ export const useAutoSync = (config: AutoSyncConfig) => {
   useEffect(() => {
     startupReadyRef.current = config.startupReady;
   }, [config.startupReady]);
-  // `buildPayload` closes over live React state so its identity flips
-  // on every vault edit; route it through a ref so `checkRemoteVersion`
-  // can read the latest builder without churning its memo identity.
-  const buildPayloadRef = useRef(buildPayload);
-  useEffect(() => {
-    buildPayloadRef.current = buildPayload;
-  }, [buildPayload]);
   const getDataHashRef = useRef(getDataHash);
   useEffect(() => {
     getDataHashRef.current = getDataHash;
@@ -788,12 +808,14 @@ export const useAutoSync = (config: AutoSyncConfig) => {
           // between commit and apply would leave the anchor pointing at
           // remote while local is still empty — the exact overwrite window
           // we're trying to close.
-          await Promise.resolve(onApplyPayloadRef.current(remotePayload));
+          await Promise.resolve(onApplyPayloadRef.current(remotePayload, applyContextFor(localPayload)));
           await manager.commitRemoteInspection(connectedProvider, remoteFile, remotePayload, {
             recordDownload: true,
           });
           skipNextSyncHashRef.current = getSyncPayloadDataHash(remotePayload);
           startupConsistent = true;
+          // An edit made while the restore was in flight must not count as synced.
+          markCurrentDataSynced = false;
           notify.success(tRef.current('sync.autoSync.restoredMessage'), tRef.current('sync.autoSync.restoredTitle'));
         } else {
           // User chose to keep the empty vault. Deliberately do NOT advance
@@ -816,7 +838,7 @@ export const useAutoSync = (config: AutoSyncConfig) => {
         // Apply remote FIRST; only commit anchor/base after the UI-side
         // state has accepted the remote payload, matching the empty-vault
         // restore ordering above.
-        await Promise.resolve(onApplyPayloadRef.current(remotePayload));
+        await Promise.resolve(onApplyPayloadRef.current(remotePayload, applyContextFor(localPayload)));
         await manager.commitRemoteInspection(connectedProvider, remoteFile, remotePayload, {
           recordDownload: true,
         });
@@ -884,7 +906,12 @@ export const useAutoSync = (config: AutoSyncConfig) => {
       // Apply merged payload to local state BEFORE committing. If the apply
       // throws, the next startup will re-run the merge with fresh data.
       const portableMerge = stripSyncPayloadEncryptedCredentials(mergeResult.payload);
-      await Promise.resolve(onApplyPayloadRef.current(portableMerge));
+      // Keep the applied result: if the user edited during the merge, the vault
+      // now holds those edits on top of the merged payload and must push them.
+      const appliedMerge = await Promise.resolve(
+        onApplyPayloadRef.current(portableMerge, applyContextFor(localPayload)),
+      );
+      const mergeWasRebased = Boolean(appliedMerge) && appliedMerge !== portableMerge;
       // Base is the last-agreed remote snapshot; store the portable remote
       // view so future diffs never treat device-bound enc:v1 as cloud truth.
       await manager.commitRemoteInspection(connectedProvider, remoteFile, remotePayload);
@@ -932,7 +959,10 @@ export const useAutoSync = (config: AutoSyncConfig) => {
           skipNextSyncHashRef.current = (roundTripFullySynced || wasShrinkBlocked)
             ? getSyncPayloadDataHash(mergeResult.payload)
             : null;
-          markCurrentDataSynced = roundTripFullySynced || wasShrinkBlocked;
+          // Reports `true` only when the vault is exactly what the provider
+          // confirmed. If the applier had to fold in edits made during the
+          // merge, the vault moved on and must stay pending for the debounce.
+          markCurrentDataSynced = !mergeWasRebased && (roundTripFullySynced || wasShrinkBlocked);
         } catch (error) {
           // Non-fatal: the next user edit will drive another sync cycle.
           console.warn('[AutoSync] Post-merge round-trip push failed:', error);
@@ -986,7 +1016,8 @@ export const useAutoSync = (config: AutoSyncConfig) => {
     // callback and restart the retry-timer's exponential backoff.
     // `t` is read through tRef so locale updates don't rebuild this
     // callback and re-fire the startup retry effect on unrelated renders.
-  }, [enabled]);
+    // `applyContextFor` is a stable useCallback (empty deps).
+  }, [enabled, applyContextFor]);
 
   const checkRemoteVersionRef = useRef(checkRemoteVersion);
   useEffect(() => {

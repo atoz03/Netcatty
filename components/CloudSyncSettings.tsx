@@ -26,6 +26,8 @@ import {
     isProviderReadyForSync,
     type CloudProvider,
     type ConvergentMigrationPreview,
+    type ConvergentPayloadApplier,
+    type RemotePayloadApplier,
     type SyncPayload,
     type SyncResult,
     type WebDAVAuthType,
@@ -39,6 +41,7 @@ import {
     type PreparedConvergentMigration,
 } from '../application/convergentSyncMigration';
 import type { ShrinkFinding } from '../domain/syncGuards';
+import { isPreserveDeletionsStrategy } from '../domain/syncStrategy';
 import { SyncBlockedBanner } from './sync/SyncBlockedBanner';
 import { Button } from './ui/button';
 import { toast } from './ui/toast';
@@ -52,12 +55,9 @@ interface SyncDashboardProps {
     onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
     onBuildLocalPayload: () => SyncPayload;
     onPrepareMigrationPayload: (payload: SyncPayload) => Promise<() => Promise<void>>;
-    onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
-    onApplyConvergentPayload: (
-        payload: SyncPayload,
-        commitReplica: () => Promise<void>,
-    ) => Promise<void>;
-    onApplyLocalPayload?: (payload: SyncPayload) => void | Promise<void>;
+    onApplyPayload: RemotePayloadApplier;
+    onApplyConvergentPayload: ConvergentPayloadApplier;
+    onApplyLocalPayload?: RemotePayloadApplier;
     onClearLocalData?: () => void;
 }
 
@@ -697,7 +697,11 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
             // joined replica that must be applied before reporting the error.
             if (result.mergedPayload && !result.mergedPayloadApplied && onApplyPayload) {
                 const portableMerged = stripSyncPayloadEncryptedCredentials(result.mergedPayload);
-                await Promise.resolve(onApplyPayload(portableMerged));
+                await Promise.resolve(onApplyPayload(portableMerged, {
+                    capturedPayload: payload,
+                    preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
+                    readLiveLocalPayload: onBuildPayload,
+                }));
                 if (result.remoteFile) {
                     await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
                         recordDownload: true,
@@ -770,7 +774,11 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
                     for (const result of (results as Map<CloudProvider, SyncResult>).values()) {
                         if (result.mergedPayload && !result.mergedPayloadApplied) {
                             const portableMerged = stripSyncPayloadEncryptedCredentials(result.mergedPayload);
-                            await Promise.resolve(onApplyPayload(portableMerged));
+                            await Promise.resolve(onApplyPayload(portableMerged, {
+                                capturedPayload: localPayload,
+                                preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
+                    readLiveLocalPayload: onBuildPayload,
+                            }));
                             if (result.remoteFile) {
                                 await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
                                     recordDownload: true,
@@ -1064,12 +1072,9 @@ interface CloudSyncSettingsProps {
     onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
     onBuildLocalPayload: () => SyncPayload;
     onPrepareMigrationPayload: (payload: SyncPayload) => Promise<() => Promise<void>>;
-    onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
-    onApplyConvergentPayload: (
-        payload: SyncPayload,
-        commitReplica: () => Promise<void>,
-    ) => Promise<void>;
-    onApplyLocalPayload?: (payload: SyncPayload) => void | Promise<void>;
+    onApplyPayload: RemotePayloadApplier;
+    onApplyConvergentPayload: ConvergentPayloadApplier;
+    onApplyLocalPayload?: RemotePayloadApplier;
     onClearLocalData?: () => void;
 }
 

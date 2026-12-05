@@ -3,6 +3,7 @@ import {
   SYNC_CONSTANTS,
   SYNC_STORAGE_KEYS,
   isProviderReadyForSync,
+  type ConvergentPayloadApplier,
 } from '../../../domain/sync';
 import { version as appVersion } from '../../../package.json';
 import { EncryptionService } from '../EncryptionService';
@@ -380,10 +381,7 @@ export async function syncAllProvidersImpl(this: any,
   opts: {
     overrideShrink?: boolean;
     conflictActionOverride?: CloudSyncConflictAction;
-    applyConvergentPayload?: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>;
+    applyConvergentPayload?: ConvergentPayloadApplier;
   } = {},
 ): Promise<Map<CloudProvider, SyncResult>> {
     const results = new Map<CloudProvider, SyncResult>();

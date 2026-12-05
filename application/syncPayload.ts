@@ -30,8 +30,10 @@ import {
   reconcileInboundAutoCloseOnExit,
   retainLocalHostLastConnectedAt,
   sanitizeHostsForSync,
+  type SyncApplyContext,
   type SyncPayload,
 } from '../domain/sync';
+import { rebaseSyncPayloadOverLiveLocalEdits } from '../domain/convergentSync';
 import { migrateLegacyCommandBlocklist } from '../domain/commandBlocklist';
 import { normalizeGlobalDefaultProxyProfileId } from '../domain/globalDefaultProxy';
 import { migrateHostsFromLegacyLineTimestamps } from '../domain/host';
@@ -1495,6 +1497,92 @@ async function preparePayloadApply(
       await applySidecars(sanitizedPayload.pluginSidecars ?? { version: 1, entries: [] });
     }
   });
+}
+
+/**
+ * Fold edits that landed while a sync cycle was running back over the payload
+ * that cycle wants to write.
+ *
+ * Called by appliers immediately before they overwrite the vault, with `live`
+ * read at that moment: a cycle captures its payload, spends seconds on the
+ * network, and would otherwise write the pre-edit snapshot over newer local
+ * changes.
+ */
+export function rebaseIncomingSyncPayload(
+  context: SyncApplyContext | undefined,
+  live: SyncPayload,
+  incoming: SyncPayload,
+): SyncPayload {
+  if (!context?.capturedPayload) return incoming;
+  return rebaseSyncPayloadOverLiveLocalEdits(
+    context.capturedPayload,
+    live,
+    incoming,
+    { preserveDeletions: context.preserveDeletions === true },
+  );
+}
+
+export interface PreparedRebasedPayloadApply {
+  /** Payload prepared for the write, before the final freshness re-check. */
+  payload: SyncPayload;
+  /** What the applier actually wrote. Only meaningful after `apply()`. */
+  appliedPayload: () => SyncPayload;
+  /**
+   * Performs the write. Re-reads the vault and re-prepares when local edits
+   * landed after `prepareApply` ran, which is the last moment before mutation
+   * (the protective backup happens between the two).
+   */
+  apply: () => Promise<void>;
+}
+
+/**
+ * Prepare an incoming sync payload for writing, rebased over local edits made
+ * while the sync cycle ran.
+ *
+ * The write only happens when the caller invokes `apply()`, i.e. after the
+ * protective backup. `apply()` re-checks the vault once more so an edit landing
+ * during that preparation is folded in instead of overwritten. Without a reader
+ * in `context` nothing is rebased: comparing a differently shaped payload
+ * (portable vs. backup credentials) would invent local edits.
+ */
+export async function prepareRebasedPayloadApply(
+  context: SyncApplyContext | undefined,
+  incoming: SyncPayload,
+  prepare: (payload: SyncPayload) => Promise<() => void | Promise<void>>,
+): Promise<PreparedRebasedPayloadApply> {
+  const readLive = context?.capturedPayload ? context.readLiveLocalPayload : undefined;
+  const readLiveSafely = async (): Promise<SyncPayload | null> => {
+    if (!readLive) return null;
+    try {
+      return await readLive();
+    } catch (error) {
+      // Writing a snapshot one edit behind is better than refusing to sync.
+      console.warn('[Sync] Could not re-read the local payload before apply:', error);
+      return null;
+    }
+  };
+
+  const live = await readLiveSafely();
+  let current = live ? rebaseIncomingSyncPayload(context, live, incoming) : incoming;
+  let run = await prepare(current);
+
+  return {
+    payload: current,
+    appliedPayload: () => current,
+    apply: async () => {
+      if (readLive) {
+        const liveNow = await readLiveSafely();
+        if (liveNow) {
+          const rebased = rebaseSyncPayloadOverLiveLocalEdits(current, liveNow, current);
+          if (rebased !== current) {
+            current = rebased;
+            run = await prepare(current);
+          }
+        }
+      }
+      await run();
+    },
+  };
 }
 
 export function prepareSyncPayloadApply(

@@ -6,7 +6,9 @@ import {
   type CloudProvider,
   type ConvergentFieldConflict,
   type ConvergentProviderBaselineV2,
+  type ConvergentPayloadApplier,
   type ConvergentSyncStateV2,
+  type SyncApplyContext,
   type SyncPayload,
   type SyncResult,
   type SyncedFile,
@@ -356,6 +358,17 @@ function prepareLocalState(
   now: number,
 ): PreparedLocalState {
   const localBaseline = materializedPayload(replica, now);
+  // Writes derived from the local payload. These are the only dots a cycle may
+  // persist before a provider verifies the joined state: committing downloaded
+  // remote-only dots early would leave the replica ahead of the still-unapplied
+  // vault, and the next cycle would diff those entities as local deletions.
+  const withLocalWrites = applyLegacySyncPayload(
+    replica,
+    localBaseline,
+    stripConvergentSyncEnvelope(localPayload),
+    deviceId,
+    now,
+  );
   if (strategy === 'preferCloud' && remoteStates.length > 0) {
     const [first, ...rest] = remoteStates;
     return {
@@ -372,15 +385,8 @@ function prepareLocalState(
       deviceId,
       now,
     );
-    return { canonical, durableBeforeVerification: canonical };
+    return { canonical, durableBeforeVerification: withLocalWrites };
   }
-  const withLocalWrites = applyLegacySyncPayload(
-    replica,
-    localBaseline,
-    stripConvergentSyncEnvelope(localPayload),
-    deviceId,
-    now,
-  );
   const joined = mergeStates(withLocalWrites, remoteStates);
   const canonical = isPreserveDeletionsStrategy(strategy)
     ? preserveSurvivingState(joined, [localPayload, ...remoteStates.map((state) => materializedPayload(state, now))], deviceId, now)
@@ -406,10 +412,7 @@ export async function syncConvergentProvidersUnlockedImpl(
     jitter?: (round: number) => Promise<void>;
     strategyOverride?: CloudSyncStrategy;
     overrideShrink?: boolean;
-    applyPayload?: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>;
+    applyPayload?: ConvergentPayloadApplier;
   } = {},
 ): Promise<Map<CloudProvider, SyncResult>> {
   const results = new Map<CloudProvider, SyncResult>();
@@ -484,6 +487,41 @@ export async function syncConvergentProvidersUnlockedImpl(
   );
   let canonical = preparedLocal.canonical;
   let durableBeforeVerification = preparedLocal.durableBeforeVerification;
+  // Set when an applier had to fold in edits that landed after this cycle
+  // captured `inputPayload`; those values are newer than what it uploaded.
+  let rebasedLocalEdits = false;
+
+  /**
+   * Hand one converged payload to the applier.
+   *
+   * The applier rebases it over local edits made during the cycle (see
+   * `SyncApplyContext`), so writing the payload cannot revert them.
+   */
+  const applyConvergentState = async (
+    state: ConvergentSyncStateV2,
+    payload: SyncPayload,
+  ): Promise<void> => {
+    if (!options.applyPayload) {
+      throw new Error('Convergent sync produced remote changes without a protected payload applier');
+    }
+    // Every payload this cycle applies descends from `inputPayload`, so that is
+    // the correct base for folding in edits made during the cycle. Keeping it
+    // fixed also means an earlier apply in this cycle is folded in once, never
+    // re-derived and never mistaken for a user edit.
+    const context: SyncApplyContext = {
+      capturedPayload: inputPayload,
+      preserveDeletions: isPreserveDeletionsStrategy(strategy),
+    };
+    let committed = false;
+    const applied = await options.applyPayload(payload, async () => {
+      await persistReplica(this, state, now());
+      updateConflictState(this, state);
+      durableBeforeVerification = state;
+      committed = true;
+    }, context);
+    if (!committed) throw new Error('Convergent payload apply completed without committing its replica');
+    if (applied && applied !== payload) rebasedLocalEdits = true;
+  };
 
   // Persist locally-generated dots before every network write, but do not
   // commit downloaded remote-only dots until at least one provider verifies
@@ -494,14 +532,7 @@ export async function syncConvergentProvidersUnlockedImpl(
 
   const applyPreservedSurvivors = async (state: ConvergentSyncStateV2) => {
     if (!options.applyPayload) throw new Error('Preserving convergent survivors requires a protected payload applier');
-    let committed = false;
-    await options.applyPayload(materializedPayload(state, now()), async () => {
-      await persistReplica(this, state, now());
-      updateConflictState(this, state);
-      durableBeforeVerification = state;
-      committed = true;
-    });
-    if (!committed) throw new Error('Preserved payload apply completed without committing its replica');
+    await applyConvergentState(state, materializedPayload(state, now()));
   };
   if (preparedLocal.preservedSurvivors) await applyPreservedSurvivors(canonical);
 
@@ -810,21 +841,7 @@ export async function syncConvergentProvidersUnlockedImpl(
   let mergedPayloadApplied = false;
   if (hasSuccess && localPayloadChanged) {
     try {
-      if (!options.applyPayload) {
-        throw new Error(
-          'Convergent sync produced remote changes without a protected payload applier',
-        );
-      }
-      let committed = false;
-      await options.applyPayload(mergedPayload, async () => {
-        if (committed) return;
-        await persistReplica(this, canonical, now());
-        updateConflictState(this, canonical);
-        committed = true;
-      });
-      if (!committed) {
-        throw new Error('Convergent payload apply completed without committing its replica');
-      }
+      await applyConvergentState(canonical, mergedPayload);
     } catch (error) {
       this.state.pendingLocalSync = true;
       this.state.syncState = 'ERROR';
@@ -891,7 +908,8 @@ export async function syncConvergentProvidersUnlockedImpl(
     ...runtimes.map((runtime) => runtime.verifiedFile?.meta.version ?? 0),
   );
   this.state.localUpdatedAt = now();
-  this.state.pendingLocalSync = !runtimes.every((runtime) => results.get(runtime.provider)?.success);
+  this.state.pendingLocalSync = rebasedLocalEdits
+    || !runtimes.every((runtime) => results.get(runtime.provider)?.success);
   if (hasSuccess) this.exitBlockedState();
   this.state.syncState = hasSuccess ? 'IDLE' : 'ERROR';
   this.state.lastError = hasSuccess
@@ -926,10 +944,7 @@ export async function syncAllProvidersConvergentlyImpl(
   opts: {
     conflictActionOverride?: CloudSyncConflictAction;
     overrideShrink?: boolean;
-    applyPayload?: (
-      payload: SyncPayload,
-      commitReplica: () => Promise<void>,
-    ) => Promise<void>;
+    applyPayload?: ConvergentPayloadApplier;
   } = {},
 ): Promise<Map<CloudProvider, SyncResult>> {
   try {
@@ -1032,10 +1047,7 @@ export async function resolveConvergentConflictAndSyncImpl(
   this: any,
   addressKey: string,
   candidateDot: string,
-  applyPayload: (
-    payload: SyncPayload,
-    commitReplica: () => Promise<void>,
-  ) => Promise<void>,
+  applyPayload: ConvergentPayloadApplier,
   options?: {
     pluginSidecars?: SyncPayload['pluginSidecars'];
     aiSessions?: SyncPayload['aiSessions'];
@@ -1058,6 +1070,11 @@ export async function resolveConvergentConflictAndSyncImpl(
       this.state.pendingLocalSync = true;
       this.notifyStateChange();
       committed = true;
+    }, {
+      // `prepared.payload` is the materialized replica; telling the applier
+      // which snapshot the resolution was derived from lets it keep vault edits
+      // that are not in the replica (it only rebases when a reader is supplied).
+      capturedPayload: prepared.payload,
     });
     if (!committed) {
       throw new Error('Convergent conflict apply completed without committing its replica');
@@ -1086,10 +1103,7 @@ export async function downgradeConvergentSyncImpl(
   this: any,
   confirmed: boolean,
   buildLocalPayload: () => SyncPayload | Promise<SyncPayload>,
-  applyPayload: (
-    payload: SyncPayload,
-    commitReplica: () => Promise<void>,
-  ) => Promise<void>,
+  applyPayload: ConvergentPayloadApplier,
 ): Promise<Map<CloudProvider, SyncResult>> {
   if (!confirmed) throw new Error('Explicit confirmation is required to downgrade convergent sync');
   return withConvergentSyncWebLock(async () => {
@@ -1210,15 +1224,20 @@ export async function downgradeConvergentSyncImpl(
     const outgoing = materializedPayload(canonical, now, downgradeSidecars, downgradeAiSessions);
     assertSyncSecurityGeneration(this, syncSecurityGeneration);
     let committed = false;
+    let appliedOutgoing = outgoing;
     try {
-      await applyPayload(outgoing, async () => {
+      const applied = await applyPayload(outgoing, async () => {
         if (committed) return;
         await persistReplica(this, canonical, now);
         updateConflictState(this, canonical);
         this.state.pendingLocalSync = true;
         this.notifyStateChange();
         committed = true;
+      }, {
+        capturedPayload: localPayload,
+        readLiveLocalPayload: buildLocalPayload,
       });
+      if (applied) appliedOutgoing = applied;
       if (!committed) {
         throw new Error('Convergent downgrade apply completed without committing its replica');
       }
@@ -1237,7 +1256,7 @@ export async function downgradeConvergentSyncImpl(
       const { provider, adapter, latestRemote: before } = runtime;
       try {
         const file = await EncryptionService.encryptPayload(
-          outgoing,
+          appliedOutgoing,
           this.masterPassword,
           this.state.deviceId,
           this.state.deviceName,
@@ -1259,7 +1278,7 @@ export async function downgradeConvergentSyncImpl(
         if (validateConvergentSyncPayload(verifiedFile.meta, verifiedPayload) !== null) {
           throw new Error('Provider still contains convergent metadata after downgrade');
         }
-        if (!cloudSyncPayloadsEqual(outgoing, verifiedPayload)) {
+        if (!cloudSyncPayloadsEqual(appliedOutgoing, verifiedPayload)) {
           throw new Error('Provider payload changed while verifying downgrade');
         }
         await this.saveConvergentProviderBaseline({

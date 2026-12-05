@@ -68,8 +68,14 @@ import { resolveCloseIntent } from '../state/resolveCloseIntent';
 import { resolveSnippetsShortcutIntent } from '../state/resolveSnippetsShortcutIntent';
 import { isPrimaryModifierWBinding, resolveWindowCommandCloseIntent } from '../state/windowCommandClose';
 import { getTopmostDialogCloseControl } from '../state/dialogStack';
-import type { SyncPayload } from '../../domain/sync';
-import { prepareSyncPayloadApply, buildLocalVaultPayloadAsync, hasMeaningfulSyncData } from '../syncPayload';
+import type { SyncAppliedPayload, SyncApplyContext, SyncPayload } from '../../domain/sync';
+import {
+  prepareSyncPayloadApply,
+  prepareRebasedPayloadApply,
+  buildLocalVaultPayloadAsync,
+  hasMeaningfulSyncData,
+  type PreparedRebasedPayloadApply,
+} from '../syncPayload';
 import {
   applyProtectedSyncPayload,
   ensureVersionChangeBackup,
@@ -516,18 +522,25 @@ export function AppSideEffects() {
   // on unrelated App-level state changes (which would churn the debounced
   // auto-sync useEffect dep chain).
   const handleApplySyncPayload = useCallback(
-    (payload: SyncPayload) =>
-      applyProtectedSyncPayload({
+    async (payload: SyncPayload, context?: SyncApplyContext): Promise<SyncAppliedPayload> => {
+      let prepared: PreparedRebasedPayloadApply | null = null;
+      await applyProtectedSyncPayload({
         buildPreApplyPayload: () => buildCurrentSyncPayload(),
-        prepareApply: () =>
-          prepareSyncPayloadApply(payload, {
-            importVaultData: importDataFromString,
-            importPortForwardingRules,
-            onSettingsApplied: settings.rehydrateAllFromStorage,
-          }, { currentHosts: hosts }),
+        prepareApply: async () => {
+          prepared = await prepareRebasedPayloadApply(context, payload, (toApply) =>
+            prepareSyncPayloadApply(toApply, {
+              importVaultData: importDataFromString,
+              importPortForwardingRules,
+              onSettingsApplied: settings.rehydrateAllFromStorage,
+            }, { currentHosts: hosts }));
+          return prepared.apply;
+        },
         translateProtectiveBackupFailure: (message) =>
           t('cloudSync.localBackups.protectiveBackupFailed', { message }),
-      }),
+      });
+      const applied = prepared ? (prepared as PreparedRebasedPayloadApply).appliedPayload() : payload;
+      return applied !== payload ? applied : undefined;
+    },
     [
       buildCurrentSyncPayload,
       hosts,
@@ -539,24 +552,38 @@ export function AppSideEffects() {
   );
 
   const handleApplyConvergentSyncPayload = useCallback(
-    (payload: SyncPayload, commitReplica: () => Promise<void>) =>
-      applyProtectedSyncPayload({
+    async (
+      payload: SyncPayload,
+      commitReplica: () => Promise<void>,
+      context?: SyncApplyContext,
+    ): Promise<SyncAppliedPayload> => {
+      let prepared: PreparedRebasedPayloadApply | null = null;
+      await applyProtectedSyncPayload({
         buildPreApplyPayload: () => buildCurrentSyncPayload(),
         prepareApply: async () => {
-          const portable = stripSyncPayloadEncryptedCredentials(payload);
-          const applyPreparedPayload = await prepareSyncPayloadApply(portable, {
-            importVaultData: importDataFromString,
-            importPortForwardingRules,
-            onSettingsApplied: settings.rehydrateAllFromStorage,
-          }, { currentHosts: hosts });
-          return async () => {
-            await applyPreparedPayload();
-            await commitReplica();
-          };
+          prepared = await prepareRebasedPayloadApply(context, payload, async (toApply) => {
+            const applyPreparedPayload = await prepareSyncPayloadApply(
+              stripSyncPayloadEncryptedCredentials(toApply),
+              {
+                importVaultData: importDataFromString,
+                importPortForwardingRules,
+                onSettingsApplied: settings.rehydrateAllFromStorage,
+              },
+              { currentHosts: hosts },
+            );
+            return async () => {
+              await applyPreparedPayload();
+              await commitReplica();
+            };
+          });
+          return (prepared as PreparedRebasedPayloadApply).apply;
         },
         translateProtectiveBackupFailure: (message) =>
           t('cloudSync.localBackups.protectiveBackupFailed', { message }),
-      }),
+      });
+      const applied = prepared ? (prepared as PreparedRebasedPayloadApply).appliedPayload() : payload;
+      return applied !== payload ? applied : undefined;
+    },
     [
       buildCurrentSyncPayload,
       hosts,

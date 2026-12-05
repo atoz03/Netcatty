@@ -1,7 +1,8 @@
 import React, { type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { AlertTriangle, Cloud, Database, Download, History, Key, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
-import type { CloudProvider, ConflictResolution, SyncPayload, SyncResult, WebDAVAuthType } from '../../domain/sync';
+import type { CloudProvider, ConflictResolution, ConvergentPayloadApplier, RemotePayloadApplier, SyncPayload, SyncResult, WebDAVAuthType } from '../../domain/sync';
 import type { ShrinkFinding } from '../../domain/syncGuards';
+import { isPreserveDeletionsStrategy } from '../../domain/syncStrategy';
 import { stripSyncPayloadEncryptedCredentials } from '../../domain/credentials';
 import type { useCloudSync } from '../../application/state/useCloudSync';
 import { cn } from '../../lib/utils';
@@ -131,11 +132,8 @@ interface CloudSyncDialogsProps {
   showClearLocalDialog: boolean;
   setShowClearLocalDialog: BooleanSetter;
   onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
-  onApplyPayload: (payload: SyncPayload) => void | Promise<void>;
-  onApplyConvergentPayload: (
-    payload: SyncPayload,
-    commitReplica: () => Promise<void>,
-  ) => Promise<void>;
+  onApplyPayload: RemotePayloadApplier;
+  onApplyConvergentPayload: ConvergentPayloadApplier;
   onClearLocalData?: () => void;
   ensureSyncablePayload: (payload: SyncPayload) => boolean;
   showForcePushConfirm: boolean;
@@ -903,7 +901,11 @@ export const CloudSyncDialogs: React.FC<CloudSyncDialogsProps> = ({
                                         for (const result of results.values()) {
                                             if (result.mergedPayload && !result.mergedPayloadApplied) {
                                                 const portableMerged = stripSyncPayloadEncryptedCredentials(result.mergedPayload);
-                                                await Promise.resolve(onApplyPayload(portableMerged));
+                                                await Promise.resolve(onApplyPayload(portableMerged, {
+                                                    capturedPayload: localPayload,
+                                                    preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
+                    readLiveLocalPayload: onBuildPayload,
+                                                }));
                                                 if (result.remoteFile) {
                                                     await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
                                                         recordDownload: true,

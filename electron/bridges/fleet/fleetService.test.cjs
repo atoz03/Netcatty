@@ -565,9 +565,9 @@ test("secrets from the plan are scrubbed from output and errors", async () => {
   assert.match(result.groups[0].stdout, /\[REDACTED\]/);
 });
 
-function sudoHost({ expectPassword, needsPassword = true }) {
+function sudoHost({ expectPassword, needsPassword = true, gate = null }) {
   return {
-    run: (command, stream) => {
+    run: async (command, stream) => {
       const token = /<P:([0-9a-f]{32})>/.exec(command)?.[1];
       assert.ok(token, "the sudo wrapper carries the prompt sentinel");
       if (!needsPassword) {
@@ -583,6 +583,7 @@ function sudoHost({ expectPassword, needsPassword = true }) {
         stream.stderr.emit("data", Buffer.from(`<R:${token}>\n`));
         setImmediate(() => finishStream(stream, { stdout: "root\n" }));
       });
+      if (gate) await gate;
       stream.stderr.emit("data", Buffer.from(`<P:${token}>`));
     },
   };
@@ -616,6 +617,46 @@ test("sudo runs through the sentinel protocol with the stored password", async (
   assert.equal(streams.wrong.written.length, 1, "a rejected password is never retried");
   assert.deepEqual(streams.nopw.written, []);
   assert.equal(JSON.stringify(result).includes("sudo-pass-123"), false);
+});
+
+test("a plan pushed without sudo keeps the sudo password for a sudo job's queued runs", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const fake = createFakeSsh({
+    first: sudoHost({ expectPassword: "sudo-pw", gate }),
+    second: sudoHost({ expectPassword: "sudo-pw" }),
+  });
+  const service = createService(fake);
+  service.prepare({ plans: [plan("a", "first", { sudoPassword: "sudo-pw" }), plan("b", "second", { sudoPassword: "sudo-pw" })] });
+  const started = await service.exec({ hostIds: ["a", "b"], command: "whoami", sudo: true, waitSec: 0, concurrency: 1 });
+  assert.equal(started.state, "running");
+  // Another call (fleet_files read, a plain fleet_exec) prepares the queued host meanwhile.
+  service.prepare({ plans: [plan("b", "second")] });
+  release();
+  const done = await service.job({ action: "poll", jobId: started.jobId, waitSec: 5 });
+  assert.deepEqual(done.summary, { total: 2, ok: 2 }, JSON.stringify(done.groups));
+  const second = fake.calls.commands.find((call) => call.hostname === "second");
+  assert.deepEqual(second.stream.written, ["sudo-pw\n"]);
+  assert.equal(JSON.stringify(done).includes("sudo-pw"), false);
+});
+
+test("a sudo request with no saved password, or a different login, does not reuse an older sudo password", async () => {
+  const fake = createFakeSsh({
+    cleared: sudoHost({ expectPassword: "sudo-pw" }),
+    relogin: sudoHost({ expectPassword: "sudo-pw" }),
+  });
+  const service = createService(fake);
+  service.prepare({ plans: [plan("c", "cleared", { sudoPassword: "sudo-pw" }), plan("r", "relogin", { sudoPassword: "sudo-pw" })] });
+  const relogin = plan("r", "relogin");
+  service.prepare({
+    plans: [
+      { ...plan("c", "cleared"), sudoPassword: "" },
+      { ...relogin, options: { ...relogin.options, username: "someone-else" } },
+    ],
+  });
+  const result = await service.exec({ hostIds: ["c", "r"], command: "whoami", sudo: true, waitSec: 5 });
+  assert.deepEqual(result.summary, { total: 2, [FLEET_STATUS.SUDO_PASSWORD_REQUIRED]: 2 }, JSON.stringify(result.groups));
+  for (const call of fake.calls.commands) assert.deepEqual(call.stream.written, []);
 });
 
 test("skipped hosts from the renderer are reported with their status", async () => {

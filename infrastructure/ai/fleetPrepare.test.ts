@@ -226,6 +226,15 @@ test('fleet.prepare pushes plans to the worker and returns only summaries', asyn
   const { deps: noSudo, pushed: noSudoPushed } = deps();
   await handleFleetPrepareOp({ selector: { hosts: ['web-1'] } }, noSudo);
   assert.equal(noSudoPushed[0].plans[0].sudoPassword, undefined, 'no sudo password unless sudo was requested');
+  assert.equal('sudoPassword' in noSudoPushed[0].plans[0], false, 'a plain plan leaves the worker\'s sudo password alone');
+});
+
+test('a sudo request always carries the sudo password key so the worker replaces an older one', () => {
+  const agentOnly = host({ id: 'h-agent', label: 'agent-only', hostname: '10.0.0.9' });
+  const { deps: d } = deps({ getHosts: () => [agentOnly] });
+  const { plans } = buildFleetPlans([agentOnly], d, { sudo: true });
+  assert.equal(plans.length, 1);
+  assert.equal(plans[0].sudoPassword, '', 'nothing saved: an explicit empty password, not a missing key');
 });
 
 test('fleet.prepare reports selector problems and caps the target count', async () => {

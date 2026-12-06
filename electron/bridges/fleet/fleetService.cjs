@@ -277,7 +277,13 @@ function createFleetService(deps = {}) {
         continue;
       }
       const ownOptions = { ...options };
-      const sudoPassword = str(raw.sudoPassword) || null;
+      // Plans are per host and shared by every caller. A plan pushed without sudo
+      // (fleet_files, a plain fleet_exec) must not strip the sudo password from a
+      // sudo job's runs still queued on this host; a sudo request always carries
+      // the key (empty when nothing is saved) and replaces it.
+      const sudoPassword = Object.prototype.hasOwnProperty.call(raw, "sudoPassword")
+        ? str(raw.sudoPassword) || null
+        : inheritedSudoPassword(hostId, ownOptions);
       const secrets = [ownOptions.password, sudoPassword]
         .filter((secret) => typeof secret === "string" && secret.length >= 4);
       plans.set(hostId, {
@@ -292,6 +298,17 @@ function createFleetService(deps = {}) {
       prepared += 1;
     }
     return { ok: true, prepared, rejected };
+  }
+
+  /** The sudo password of the live plan for the same login on this host, if any. */
+  function inheritedSudoPassword(hostId, options) {
+    const previous = plans.get(hostId);
+    if (!previous || previous.expiresAt <= now()) return null;
+    const before = previous.getOptions();
+    const sameLogin = str(before.hostname) === str(options.hostname)
+      && (Number(before.port) || 22) === (Number(options.port) || 22)
+      && str(before.username) === str(options.username);
+    return sameLogin ? previous.getSudoPassword() : null;
   }
 
   function getPlan(hostId) {

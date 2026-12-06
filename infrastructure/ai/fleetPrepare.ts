@@ -349,7 +349,9 @@ export function buildFleetPlans(
         sshAuthReadyTimeoutMs: FLEET_AUTH_READY_TIMEOUT_MS,
         agentForwarding: host.agentForwarding,
       },
-      ...(sudoPassword ? { sudoPassword } : {}),
+      // A sudo request always sends the key, empty when no password is saved, so
+      // the worker replaces this host's sudo password instead of keeping a live one.
+      ...(sudo ? { sudoPassword: sudoPassword || '' } : {}),
     });
   }
   return { plans, skipped };

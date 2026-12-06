@@ -256,3 +256,45 @@ test("Catty's IPC path: by default an in-app chat runs fleet_exec on a saved hos
   assert.equal(refused.code, "FLEET_MODE_DISABLED");
   assert.equal(h.vaultCalls.length, 1);
 });
+
+test("stopping a chat cancels its running fleet jobs and file requests, scoped to that chat", async (t) => {
+  const { _setFleetBackendForTests, FLEET_CHANNELS } = require("./fleet/registerFleetBridge.cjs");
+  const { normalizeFleetPolicy } = require("./fleet/fleetPolicy.cjs");
+  const h = await setupBridge(t);
+  bridge.setFleetPolicy(normalizeFleetPolicy({}));
+  const backendCalls = [];
+  _setFleetBackendForTests({
+    call: async (channel, payload) => {
+      backendCalls.push([channel, payload]);
+      if (channel === FLEET_CHANNELS.cancelAll) return { ok: true, cancelledJobs: 1, cancelledRequests: 0 };
+      return { ok: true, jobId: "fj-1", state: "running", completed: false, summary: { total: 1, running: 1 }, groups: [] };
+    },
+  });
+  t.after(() => {
+    bridge.applyChatSessionCancelled(IN_APP_CHAT, false);
+    _setFleetBackendForTests(null);
+  });
+  bridge.setVaultAgentInvoker(async (op) => (op === "fleet.prepare"
+    ? { ok: true, hosts: [{ hostId: "host-1", label: "web-1", hostname: "10.0.0.1" }], skipped: [] }
+    : { ok: true }));
+
+  // fleet_exec returned while the job keeps running on its hosts.
+  const started = await bridge.dispatchBuiltinRpc("netcatty/fleetExec", {
+    command: "sleep 600",
+    all: true,
+    waitSec: 0,
+    chatSessionId: IN_APP_CHAT,
+  });
+  assert.equal(started.state, "running", JSON.stringify(started));
+
+  // What stopAgentTurn reaches through netcatty:ai:chat-session:set-cancelled.
+  bridge.applyChatSessionCancelled(IN_APP_CHAT, true);
+  await waitFor(() => backendCalls.some(([channel]) => channel === FLEET_CHANNELS.cancelAll), "fleet cancel");
+  assert.deepEqual(
+    backendCalls.filter(([channel]) => channel === FLEET_CHANNELS.cancelAll).map(([, payload]) => payload),
+    [{ reason: "The agent run was stopped.", invalidate: false, owner: IN_APP_CHAT }],
+    "only this chat's work stops; other chats' jobs and the shared credential plans stay",
+  );
+  const refused = await bridge.dispatchBuiltinRpc("netcatty/fleetExec", { command: "id", all: true, chatSessionId: IN_APP_CHAT });
+  assert.equal(refused.ok, false, "a stopped chat cannot start new fleet work");
+});

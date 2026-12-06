@@ -2787,6 +2787,21 @@ function cancelFleetOperations(reason, options) {
   return getFleetIntegration().cancelAll(reason, options);
 }
 
+/**
+ * Stopping a chat stops its fleet jobs and file requests along with its other
+ * running work; fleet_exec fans out without an approval, so Stop must reach it.
+ */
+function cancelChatFleetOperations(chatSessionId) {
+  // Fleet never ran without the integration: do not build it just to cancel.
+  if (!fleetIntegration) return;
+  try {
+    void Promise.resolve(fleetIntegration.cancelAll("The agent run was stopped.", { owner: chatSessionId }))
+      .catch(() => {});
+  } catch {
+    // Best-effort fleet cancel.
+  }
+}
+
 function getBuiltinRpcHandlerRegistry() {
   if (!builtinRpcHandlerRegistry) {
     builtinRpcHandlerRegistry = buildBuiltinRpcHandlerRegistry({
@@ -3170,6 +3185,7 @@ function applyChatSessionCancelled(chatSessionId, cancelled) {
     cancelPtyExecsForSession(chatSessionId);
     cancelBackgroundJobsForSession(chatSessionId);
     cancelWorkerBackgroundJobsForSession(chatSessionId);
+    cancelChatFleetOperations(chatSessionId);
     clearPendingApprovals(chatSessionId);
     void cancelSftpOpsForSession(chatSessionId);
   } else {

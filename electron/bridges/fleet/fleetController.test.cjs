@@ -281,6 +281,18 @@ test("kill switch cancels by scope and policy changes cancel the disabled scope"
   ]);
 });
 
+test("stopping one chat cancels only that owner's fleet work and keeps the shared credential plans", async () => {
+  const h = createHarness();
+  await h.controller.cancelAll("The agent run was stopped.", { owner: CHAT });
+  assert.deepEqual(h.backendCalls[0], [FLEET_CHANNELS.cancelAll, { reason: "The agent run was stopped.", invalidate: false, owner: CHAT }]);
+  assert.equal(h.controller.getAuditSnapshot().entries[0].scope, "catty");
+  await h.controller.cancelAll("External MCP stop", { owner: EXTERNAL });
+  assert.equal(h.controller.getAuditSnapshot().entries[0].scope, "external");
+  // An owner is never widened to a scope or to everything, even when empty.
+  await h.controller.cancelAll("empty", { owner: "", scope: "catty" });
+  assert.deepEqual(h.backendCalls[2][1], { reason: "empty", invalidate: false, owner: "" });
+});
+
 test("the audit ring keeps the newest entries first and is bounded", async () => {
   const h = createHarness();
   for (let i = 0; i < AUDIT_LIMIT + 5; i += 1) {

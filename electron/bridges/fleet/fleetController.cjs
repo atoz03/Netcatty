@@ -381,21 +381,30 @@ function createFleetController(deps = {}) {
   }
 
   /**
-   * Kill switch. `scope` limits cancellation to External MCP ("external") or
-   * in-app agents ("catty"); omitted cancels everything.
+   * Kill switch. `owner` limits cancellation to one chat's jobs and file
+   * requests; `scope` to External MCP ("external") or in-app agents ("catty");
+   * neither cancels everything.
    */
-  async function cancelAll(reason = "Fleet operations were cancelled.", { scope, invalidate = false } = {}) {
+  async function cancelAll(reason = "Fleet operations were cancelled.", { scope, owner, invalidate = false } = {}) {
     const backend = typeof getBackend === "function" ? getBackend() : null;
     if (!backend || typeof backend.call !== "function") return { ok: true, cancelledJobs: 0 };
-    const filter = scope === "external"
-      ? { owner: EXTERNAL_MCP_CHAT_SESSION_ID }
-      : scope === "catty"
-        ? { notOwner: EXTERNAL_MCP_CHAT_SESSION_ID }
-        : {};
+    const filter = typeof owner === "string"
+      ? { owner }
+      : scope === "external"
+        ? { owner: EXTERNAL_MCP_CHAT_SESSION_ID }
+        : scope === "catty"
+          ? { notOwner: EXTERNAL_MCP_CHAT_SESSION_ID }
+          : {};
     try {
       const result = await backend.call(FLEET_CHANNELS.cancelAll, { reason, invalidate, ...filter });
       if ((result?.cancelledJobs || 0) > 0 || (result?.cancelledRequests || 0) > 0) {
-        recordAudit({ scope: scope || "all", tool: "kill_switch", outcome: "cancelled", reason, summary: result });
+        recordAudit({
+          scope: typeof owner === "string" ? scopeOf(owner) : (scope || "all"),
+          tool: "kill_switch",
+          outcome: "cancelled",
+          reason,
+          summary: result,
+        });
       }
       return result;
     } catch (error) {

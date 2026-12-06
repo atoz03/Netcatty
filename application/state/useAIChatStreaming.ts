@@ -140,6 +140,7 @@ export interface SendToExternalContext {
   defaultTargetSession?: DefaultTargetSessionHint;
   providers: ProviderConfig[];
   selectedAgentModel?: string;
+  chooseGrokMode?: boolean;
   toolIntegrationMode: AIToolIntegrationMode;
   selectedUserSkillSlugs?: string[];
   permissionMode: AIPermissionMode;

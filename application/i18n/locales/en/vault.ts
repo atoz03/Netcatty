@@ -880,9 +880,9 @@ export const enVaultMessages: Messages = {
   'hostDetails.systemSshAgent': 'Use System SSH Agent to Sign In',
   'hostDetails.systemSshAgent.desc': 'Use keys already unlocked by macOS, Linux, Windows, 1Password, or another compatible SSH agent',
   'hostDetails.systemSshAgent.socket': 'Agent Socket',
-  'hostDetails.systemSshAgent.socket.desc': 'Leave empty to use SSH_AUTH_SOCK',
+  'hostDetails.systemSshAgent.socket.desc': 'Leave empty to auto-detect SSH_AUTH_SOCK when present; on macOS, also checks the Bitwarden agent socket',
   'hostDetails.systemSshAgent.identitiesOnly': 'Only Use Configured Keys',
-  'hostDetails.systemSshAgent.identitiesOnly.desc': 'Do not try unrelated keys currently loaded in the agent',
+  'hostDetails.systemSshAgent.identitiesOnly.desc': 'Match agent keys to public keys configured for this host. To use agent keys without a local public key, choose Automatic authentication and leave this off.',
   'hostDetails.systemSshAgent.notRunning': 'System SSH agent is unavailable',
   'hostDetails.systemSshAgent.notRunningHint': 'Start or unlock your SSH agent, or provide its socket path above.',
   'hostDetails.keys.search': 'Search keys...',
@@ -1463,5 +1463,8 @@ export const enVaultMessages: Messages = {
   'settings.remoteDesktopRecordings.clearAllConfirmDesc': 'This will permanently delete {count} recorded .webm file(s) from this device.',
   'settings.remoteDesktopRecordings.clearResult': 'Removed {count} recording file(s).',
   'settings.remoteDesktopRecordings.hint': 'Recordings are stored locally on this device and never synced to the cloud. Bookmarked logs are protected from automatic cleanup.',
+  'sftp.context.openInExternalEditor': 'Open in {editor}',
+  'hostDetails.externalEditorShellIntegration': 'Enable external editor commands in this session',
+  'hostDetails.externalEditorShellIntegration.desc': 'Expose `zed` / `ncedit` via ~/.netcatty/bin for this Netcatty terminal session only (including tmux) without modifying ~/.bashrc or ~/.zshrc.',
 
 };

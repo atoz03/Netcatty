@@ -922,9 +922,9 @@ export const ruVaultMessages: Messages = {
   'hostDetails.systemSshAgent': 'Использовать системный SSH-агент для входа',
   'hostDetails.systemSshAgent.desc': 'Использовать ключи, разблокированные macOS, Linux, Windows, 1Password или другим совместимым агентом',
   'hostDetails.systemSshAgent.socket': 'Сокет агента',
-  'hostDetails.systemSshAgent.socket.desc': 'Оставьте пустым, чтобы использовать SSH_AUTH_SOCK',
+  'hostDetails.systemSshAgent.socket.desc': 'Оставьте пустым для автоопределения SSH_AUTH_SOCK, если задан; в macOS также проверяет сокет агента Bitwarden',
   'hostDetails.systemSshAgent.identitiesOnly': 'Только настроенные ключи',
-  'hostDetails.systemSshAgent.identitiesOnly.desc': 'Не пробовать другие ключи, загруженные в агент',
+  'hostDetails.systemSshAgent.identitiesOnly.desc': 'Использовать ключи агента, соответствующие открытым ключам этого хоста. Чтобы использовать агент без локального открытого ключа, выберите автоматическую аутентификацию и отключите эту настройку.',
   'hostDetails.systemSshAgent.notRunning': 'Системный SSH-агент недоступен',
   'hostDetails.systemSshAgent.notRunningHint': 'Запустите или разблокируйте SSH-агент либо укажите путь к его сокету выше.',
   'hostDetails.keys.search': 'Поиск ключей...',
@@ -1482,5 +1482,8 @@ export const ruVaultMessages: Messages = {
   'settings.remoteDesktopRecordings.clearAllConfirmDesc': 'С этого устройства будут безвозвратно удалены файлы .webm ({count}).',
   'settings.remoteDesktopRecordings.clearResult': 'Удалено файлов записей: {count}.',
   'settings.remoteDesktopRecordings.hint': 'Записи хранятся только локально на этом устройстве и не синхронизируются с облаком. Закреплённые журналы защищены от автоматической очистки.',
+  'sftp.context.openInExternalEditor': 'Открыть в {editor}',
+  'hostDetails.externalEditorShellIntegration': 'Включить команды внешнего редактора в этой сессии',
+  'hostDetails.externalEditorShellIntegration.desc': 'Добавляет `zed` / `ncedit` из ~/.netcatty/bin в PATH только для этой сессии терминала Netcatty (включая tmux), не изменяя ~/.bashrc и ~/.zshrc.',
 
 };

@@ -268,6 +268,7 @@ function createTerminalWorkerManager(options = {}) {
     workerScriptPath = defaultWorkerScriptPath(),
     electronModule = null,
     onRendererEvent = null,
+    userDataDir = "",
   } = options;
   let child = null;
   let pluginSessionAuthorityEpoch = 0;
@@ -1748,13 +1749,19 @@ function createTerminalWorkerManager(options = {}) {
     const workerExecArgv = process.env.NETCATTY_DISABLE_V8_MEMORY_FLAGS === "1"
       ? undefined
       : ["--optimize-for-size", "--max-semi-space-size=2"];
+    const env = {
+      ...process.env,
+      [SSH_TRANSPORT_IDLE_TTL_ENV]: String(transportIdleTtlMs),
+      NETCATTY_CUSTOM_TEMP_DIR: customTempDir || "",
+      ...(typeof userDataDir === "string" && userDataDir
+        ? { NETCATTY_USER_DATA_DIR: userDataDir }
+        : {}),
+    };
+    // Electron's utility-process launcher treats empty values as removals.
+    env.NETCATTY_WORKER_EMPTY_ENV_KEYS = JSON.stringify(Object.keys(env).filter(key => env[key] === ""));
     const worker = utilityProcess.fork(workerScriptPath, [], {
       ...(workerExecArgv ? { execArgv: workerExecArgv } : {}),
-      env: {
-        ...process.env,
-        [SSH_TRANSPORT_IDLE_TTL_ENV]: String(transportIdleTtlMs),
-        NETCATTY_CUSTOM_TEMP_DIR: customTempDir || "",
-      },
+      env,
     });
     child = worker;
     pluginSessionAuthorityEpoch++;

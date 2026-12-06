@@ -59,8 +59,10 @@ interface AIChatPanelContentProps {
   activeCompaction?: import('../application/state/useAgentCompactionUi').ActiveCompactionUi | null;
   contextUsage?: import('../application/state/useAgentCompactionUi').AgentContextUsage | null;
   inputValue: string;
+  inputValueRevision?: number;
   setInputValue: (value: string) => void;
   handleSend: (textOverride?: string) => void;
+  onSendWithGrokMode?: (text: string) => void;
   handleSendQuickPrompt?: (promptText: string) => void;
   handleCompact: () => void;
   /** Rename a chat by id (history drawer edit affordance). Panel action, never agent content. */
@@ -171,9 +173,11 @@ export const AIChatPanelContent: React.FC<AIChatPanelContentProps> = ({
   activeCompaction = null,
   contextUsage = null,
   inputValue,
+  inputValueRevision,
   setInputValue,
   handleSend,
   handleSendQuickPrompt,
+  onSendWithGrokMode,
   handleCompact,
   onRenameSession,
   onRenameActiveChat,
@@ -568,9 +572,11 @@ export const AIChatPanelContent: React.FC<AIChatPanelContentProps> = ({
                 <ChatInput
                   parked={parked}
                   value={inputValue}
+                  valueRevision={inputValueRevision}
                   onChange={setInputValue}
                   onSend={handleSend}
                   onSendQuickPrompt={handleSendQuickPrompt}
+                  onSendWithGrokMode={onSendWithGrokMode}
                   onCompact={handleCompact}
                   onRenameSession={onRenameActiveChat}
                   onListChats={onListChats}

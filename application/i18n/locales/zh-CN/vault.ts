@@ -307,9 +307,9 @@ export const zhCNVaultMessages: Messages = {
   'hostDetails.systemSshAgent': '使用系统 SSH 密钥登录',
   'hostDetails.systemSshAgent.desc': '使用已由 macOS、Linux、Windows、1Password 或其他兼容服务解锁的密钥',
   'hostDetails.systemSshAgent.socket': '代理地址',
-  'hostDetails.systemSshAgent.socket.desc': '留空时使用 SSH_AUTH_SOCK',
+  'hostDetails.systemSshAgent.socket.desc': '留空时自动检测 SSH_AUTH_SOCK（若已设置），在 macOS 上也会查找 Bitwarden 代理地址',
   'hostDetails.systemSshAgent.identitiesOnly': '仅使用已配置的密钥',
-  'hostDetails.systemSshAgent.identitiesOnly.desc': '不尝试代理中其他无关密钥',
+  'hostDetails.systemSshAgent.identitiesOnly.desc': '只尝试与此主机已配置公钥匹配的代理密钥。如需使用代理中的密钥且本地没有公钥，请将认证方式设为“自动选择”，并关闭此选项。',
   'hostDetails.systemSshAgent.notRunning': '系统 SSH 密钥服务不可用',
   'hostDetails.systemSshAgent.notRunningHint': '请启动或解锁密钥服务，或者在上方填写它的地址。',
   'hostDetails.keys.search': '搜索密钥…',
@@ -848,6 +848,7 @@ export const zhCNVaultMessages: Messages = {
   'cloudSync.localBackups.reason.beforeRestore': '恢复前',
   'cloudSync.localBackups.versionChange': '{from} -> {to}',
   'cloudSync.localBackups.counts': '{hosts} 台主机，{keys} 个密钥，{snippets} 个代码片段，{notes} 条笔记',
+  'cloudSync.localBackups.aiCounts': '{sessions} 个 AI 会话，{settings} 项设置',
   'cloudSync.localBackups.restore': '恢复',
   'cloudSync.localBackups.restoreSuccess': '已恢复本地备份。',
   'cloudSync.localBackups.restoreFailedTitle': '恢复失败',
@@ -1427,5 +1428,8 @@ export const zhCNVaultMessages: Messages = {
   'settings.remoteDesktopRecordings.clearAllConfirmDesc': '将从此设备永久删除 {count} 个 .webm 录屏文件。',
   'settings.remoteDesktopRecordings.clearResult': '已删除 {count} 个录屏文件。',
   'settings.remoteDesktopRecordings.hint': '录屏文件仅保存在本设备本地，绝不上传云同步；已收藏的连接日志录屏不会在自动清理中被删除。',
+  'sftp.context.openInExternalEditor': '在 {editor} 中打开',
+  'hostDetails.externalEditorShellIntegration': '在此会话中启用外部编辑器命令',
+  'hostDetails.externalEditorShellIntegration.desc': '通过 ~/.netcatty/bin 仅在当前 Netcatty 终端会话中启用 `zed` / `ncedit`（支持 tmux），不修改 ~/.bashrc 或 ~/.zshrc。',
 
 };

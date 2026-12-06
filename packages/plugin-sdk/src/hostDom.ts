@@ -286,6 +286,7 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
     syncElementIndex: () => void;
     scheduleFlush: () => void;
     flushScheduled: boolean;
+    supportsOptionalCss: boolean;
     sequence: number;
     acknowledgedEvent: number;
     sentAck: number;
@@ -304,8 +305,11 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
     view.controlElements.clear();
     view.controls.clear();
     view.pointerAncestors.clear();
-    view.unmount();
-    view.container.remove();
+    try {
+      view.unmount();
+    } finally {
+      view.container.remove();
+    }
   };
   const sendEvent = (view: View, event: HostDrawnViewEvent) => {
     view.syncElementIndex();
@@ -651,16 +655,19 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
         }
         for (const nodeId of view.controls.keys()) if (!live.has(nodeId)) view.controls.delete(nodeId);
         if (!mutations.length && view.sentAck === view.acknowledgedEvent) return;
-        view.sentAck = view.acknowledgedEvent;
         const safeMutations = JSON.parse(JSON.stringify(mutations)) as JsonValue;
+        const nextSequence = view.sequence + 1;
+        const includeCss = !view.supportsOptionalCss || view.sequence === 0;
         views.postMessage(viewId, {
           kind: 'host-ui.update',
           instanceId: id,
-          sequence: ++view.sequence,
+          sequence: nextSequence,
           acknowledgedEvent: view.acknowledgedEvent,
-          css,
+          ...(includeCss ? { css } : {}),
           mutations: safeMutations,
         } as JsonValue);
+        view.sequence = nextSequence;
+        view.sentAck = view.acknowledgedEvent;
       };
       const domObserver = new MutationObserver((records) => {
         send(records);
@@ -710,6 +717,7 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
         syncElementIndex,
         scheduleFlush,
         flushScheduled: false,
+        supportsOptionalCss: message.supportsOptionalCss === true,
         sequence: 0,
         acknowledgedEvent: 0,
         sentAck: 0,
@@ -736,7 +744,9 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
       // next microtask if mount produced no DOM mutations.
       void Promise.resolve().then(() => {
         if (instances.get(id) === view && view.sequence === 0) {
-          views.postMessage(viewId, { kind: 'host-ui.update', instanceId: id, sequence: ++view.sequence, css, mutations: [] });
+          const nextSequence = view.sequence + 1;
+          views.postMessage(viewId, { kind: 'host-ui.update', instanceId: id, sequence: nextSequence, css, mutations: [] });
+          view.sequence = nextSequence;
         }
       });
     } else if (message.kind === 'host-ui.close') close(id);
@@ -750,5 +760,18 @@ export function registerHostDomView(views: PluginViews, viewId: string, mount: (
       }
     }
   });
-  return { dispose() { subscription.dispose(); for (const id of [...instances.keys()]) close(id); } };
+  return {
+    dispose() {
+      subscription.dispose();
+      let firstError: unknown;
+      for (const id of [...instances.keys()]) {
+        try {
+          close(id);
+        } catch (error) {
+          firstError ??= error;
+        }
+      }
+      if (firstError !== undefined) throw firstError;
+    },
+  };
 }

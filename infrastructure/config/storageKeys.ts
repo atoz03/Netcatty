@@ -250,6 +250,7 @@ export const STORAGE_KEY_AI_SHOW_TERMINAL_SELECTION_ACTION = 'netcatty_ai_show_t
 export const STORAGE_KEY_AI_AUTO_LLM_TITLE = 'netcatty_ai_auto_llm_title_v1';
 /** Optional provider+model dedicated to one-shot title generation (local-only). */
 export const STORAGE_KEY_AI_TITLE_MODEL = 'netcatty_ai_title_model_v1';
+export const STORAGE_KEY_AI_TITLE_NAMING_PREFERENCE = 'netcatty_ai_title_naming_preference_v1';
 /** External MCP: whether the user last enabled the public catalog MCP endpoint. */
 export const STORAGE_KEY_AI_EXTERNAL_MCP_ENABLED = 'netcatty_ai_external_mcp_enabled_v1';
 /** External MCP lifecycle mode: temporary (idle timeout) or persistent (restore on launch). */
@@ -321,6 +322,9 @@ export const STORAGE_KEY_SHOW_ONLY_UNGROUPED_HOSTS_IN_ROOT = 'netcatty_show_only
 // Top tabs: Show standalone SFTP view tab
 export const STORAGE_KEY_SHOW_SFTP_TAB = 'netcatty_show_sftp_tab_v1';
 export const STORAGE_KEY_SHOW_HOST_TREE_SIDEBAR = 'netcatty_show_host_tree_sidebar_v1';
+
+// Window chrome: remove the draggable space above the top tabs
+export const STORAGE_KEY_REMOVE_TOP_TABS_DRAG_AREA = 'netcatty_remove_top_tabs_drag_area_v1';
 
 // Shortcuts: Cmd/Ctrl+[1...9] and Ctrl+Tab skip pinned Vault/SFTP tabs
 export const STORAGE_KEY_SHELL_ONLY_TAB_NUMBER_SHORTCUTS = 'netcatty_shell_only_tab_number_shortcuts_v1';
@@ -398,3 +402,6 @@ export const STORAGE_KEY_REMOTE_DESKTOP_AI_AUDIT = 'netcatty_remote_desktop_ai_a
 
 // Remote Desktop RDPDR local shared folders per host (device-local, never synced to cloud/iOS)
 export const STORAGE_KEY_REMOTE_DESKTOP_SHARED_FOLDERS = 'netcatty_remote_desktop_shared_folders_v1';
+
+// External Editor remote SSH integration settings (device-local: executable paths & host trust)
+export const STORAGE_KEY_EXTERNAL_EDITOR = 'netcatty_external_editor_v1';

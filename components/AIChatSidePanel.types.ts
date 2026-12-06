@@ -14,6 +14,7 @@ import type {
 import type { AIQuickMessage } from '../infrastructure/ai/quickMessages';
 import type { ExecutorContext } from '../infrastructure/ai/cattyAgent/executor';
 import type { Host, Snippet, VaultNote } from '../types';
+import type { RegenerateSessionTitleResult } from '../application/state/useAIState';
 
 // -------------------------------------------------------------------
 // Props
@@ -46,6 +47,8 @@ export interface AIChatSidePanelProps {
   deleteSession: (sessionId: string, scopeKey?: string) => void;
   updateSessionTitle: (sessionId: string, title: string) => void;
   autoTitleSession?: (sessionId: string, text: string, signal?: AbortSignal) => void | Promise<void>;
+  /** Explicitly regenerate an existing chat title with the configured LLM. */
+  regenerateSessionTitle?: (sessionId: string, expectedTitle?: string) => void | Promise<RegenerateSessionTitleResult | void>;
   /** Issue #4015 R2: rebind a dangling chat to this panel's scope (panel action, never agent content). */
   rebindSessionScope?: (sessionId: string, scope: { type: 'terminal' | 'workspace'; targetId: string; hostIds?: string[] }) => void;
   /** Manual durability escape hatch: export the store to a JSON file (returns the path, '' when fixed-path). With `sessionIds`, exports only those chats. */

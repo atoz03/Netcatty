@@ -2,7 +2,7 @@
  * Settings AI Tab - AI provider configuration, agent CLI detection, and safety settings
  *
  * Sub-components live in ./ai/ directory:
- *   - ProviderCard, ProviderConfigForm, AddProviderDropdown
+ *   - ProviderCard, ProviderConfigForm, AddProviderModal
  *   - ModelSelector
  *   - CodexConnectionCard, ClaudeCodeCard, CodebuddyCard
  *   - SafetySettings
@@ -47,7 +47,7 @@ import {
   normalizeCodexBridgeError,
 } from "./ai/types";
 import { ProviderCard } from "./ai/ProviderCard";
-import { AddProviderDropdown } from "./ai/AddProviderDropdown";
+import { AddProviderModal } from "./ai/AddProviderModal";
 import { CodexConnectionCard } from "./ai/CodexConnectionCard";
 import { ClaudeCodeCard } from "./ai/ClaudeCodeCard";
 import { CopilotCliCard } from "./ai/CopilotCliCard";
@@ -64,7 +64,9 @@ import {
 } from "../../../domain/aiSessionMessageCap";
 import { WebSearchSettings } from "./ai/WebSearchSettings";
 import { QuickMessagesSettings } from "./ai/QuickMessagesSettings";
+import { ChatHistoryStorageUsage } from "./ai/ChatHistoryStorageUsage";
 import { TitleModelPicker } from "./ai/TitleModelPicker";
+import { TitleNamingPreference } from "./ai/TitleNamingPreference";
 import type { AIQuickMessage } from "../../../infrastructure/ai/quickMessages";
 import { encryptField } from "../../../infrastructure/persistence/secureFieldAdapter";
 import { CursorSdkCard } from "./ai/CursorSdkCard";
@@ -256,10 +258,11 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
     codex: string;
     claude: string;
     copilot: string;
+    agy: string;
     cursor: string;
-    codebuddy: string;
     opencode: string;
     grok: string;
+    codebuddy: string;
     mimo: string;
   } | null>(null);
   if (!initialManagedPathsRef.current) {
@@ -309,6 +312,12 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
   );
   const [copilotCustomPath, setCopilotCustomPath] = useState(() => initialManagedPathsRef.current?.copilot ?? "");
   const [isResolvingCopilot, setIsResolvingCopilot] = useState(false);
+
+  const [agyPathInfo, setAgyPathInfo] = useState<AgentPathInfo | null>(
+    () => getSavedManagedAgentPathInfo(externalAgents, "agy"),
+  );
+  const [agyCustomPath, setAgyCustomPath] = useState(() => initialManagedPathsRef.current?.agy ?? "");
+  const [isResolvingAgy, setIsResolvingAgy] = useState(false);
 
   const [cursorPathInfo, setCursorPathInfo] = useState<AgentPathInfo | null>(
     () => getSavedManagedAgentPathInfo(externalAgents, "cursor"),
@@ -389,10 +398,19 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
     return () => {
       mountedRef.current = false;
       codexRequestIdRef.current += 1;
-      for (const key of ["codex", "claude", "copilot", "cursor", "codebuddy", "opencode", "grok", "mimo"] as ManagedAgentKey[]) {
+      for (const key of ["codex", "claude", "copilot", "agy", "cursor", "opencode", "grok", "codebuddy", "mimo"] as ManagedAgentKey[]) {
         agentPathRequestIds[key] = (agentPathRequestIds[key] ?? 0) + 1;
       }
     };
+  }, []);
+
+  const setManagedAgentPathInfo = useCallback((key: ManagedAgentKey, result: AgentPathInfo | null) => {
+    const setters = {
+      agy: setAgyPathInfo, claude: setClaudePathInfo, codebuddy: setCodebuddyPathInfo,
+      codex: setCodexPathInfo, copilot: setCopilotPathInfo, cursor: setCursorPathInfo,
+      grok: setGrokPathInfo, mimo: setMimoPathInfo, opencode: setOpencodePathInfo,
+    };
+    setters[key](result);
   }, []);
 
   const applyResolvedAgentPath = useCallback((
@@ -400,23 +418,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
     result: AgentPathInfo | null,
     commandSource: "manual" | "auto" = "auto",
   ) => {
-    const setInfo = agentKey === "codex"
-      ? setCodexPathInfo
-      : agentKey === "claude"
-        ? setClaudePathInfo
-        : agentKey === "copilot"
-          ? setCopilotPathInfo
-          : agentKey === "cursor"
-            ? setCursorPathInfo
-            : agentKey === "codebuddy"
-              ? setCodebuddyPathInfo
-              : agentKey === "opencode"
-                ? setOpencodePathInfo
-                : agentKey === "grok"
-                  ? setGrokPathInfo
-                  : setMimoPathInfo;
-
-    setInfo(result);
+    setManagedAgentPathInfo(agentKey, result);
     const savedPaths = initialManagedPathsRef.current;
     if (savedPaths && (commandSource === "auto" || (result?.available && result.path))) {
       savedPaths[agentKey] = commandSource === "manual" ? result?.path ?? "" : "";
@@ -434,7 +436,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
     if (nextDefaultId !== null) {
       setDefaultAgentId(nextDefaultId);
     }
-  }, [setDefaultAgentId, setExternalAgents]);
+  }, [setDefaultAgentId, setExternalAgents, setManagedAgentPathInfo]);
 
   const resolveAgentPath = useCallback(async (
     agentKey: ManagedAgentKey,
@@ -455,15 +457,17 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
         ? setIsResolvingClaude
         : agentKey === "copilot"
           ? setIsResolvingCopilot
-          : agentKey === "cursor"
-            ? setIsResolvingCursor
-            : agentKey === "codebuddy"
-              ? setIsResolvingCodebuddy
-              : agentKey === "opencode"
-                ? setIsResolvingOpencode
-                : agentKey === "grok"
-                  ? setIsResolvingGrok
-                  : setIsResolvingMimo;
+          : agentKey === "agy"
+            ? setIsResolvingAgy
+            : agentKey === "cursor"
+              ? setIsResolvingCursor
+              : agentKey === "codebuddy"
+                ? setIsResolvingCodebuddy
+                : agentKey === "opencode"
+                  ? setIsResolvingOpencode
+                  : agentKey === "grok"
+                    ? setIsResolvingGrok
+                    : setIsResolvingMimo;
 
     setResolving(true);
     const requestId = (agentPathRequestIdRef.current[agentKey] ?? 0) + 1;
@@ -492,22 +496,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
         && !result?.available
         && !options.recheckSavedPath
       ) {
-        const setInfo = agentKey === "codex"
-          ? setCodexPathInfo
-          : agentKey === "claude"
-            ? setClaudePathInfo
-            : agentKey === "copilot"
-              ? setCopilotPathInfo
-              : agentKey === "cursor"
-                ? setCursorPathInfo
-                : agentKey === "codebuddy"
-                  ? setCodebuddyPathInfo
-                  : agentKey === "opencode"
-                    ? setOpencodePathInfo
-                    : agentKey === "grok"
-                      ? setGrokPathInfo
-                      : setMimoPathInfo;
-        setInfo(result);
+        setManagedAgentPathInfo(agentKey, result);
         return result;
       }
       applyResolvedAgentPath(agentKey, result, options?.commandSource ?? "auto");
@@ -521,7 +510,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
         setResolving(false);
       }
     }
-  }, [applyResolvedAgentPath, cursorApiKeyEncrypted]);
+  }, [applyResolvedAgentPath, cursorApiKeyEncrypted, setManagedAgentPathInfo]);
 
   useEffect(() => {
     if (activeSubTab !== "agents") return;
@@ -536,16 +525,17 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
       { key: "codex", delayMs: 160, path: initialPaths?.codex ?? "" },
       { key: "claude", delayMs: 440, path: initialPaths?.claude ?? "" },
       { key: "copilot", delayMs: 720, path: initialPaths?.copilot ?? "" },
+      { key: "agy", delayMs: 960, path: initialPaths?.agy ?? "" },
       {
         key: "cursor",
-        delayMs: 1000,
+        delayMs: 1200,
         path: initialPaths?.cursor ?? "",
         options: { apiKeyPresent: Boolean(cursorApiKeyEncrypted) },
       },
-      { key: "codebuddy", delayMs: 1280, path: initialPaths?.codebuddy ?? "" },
-      { key: "opencode", delayMs: 1560, path: initialPaths?.opencode ?? "" },
-      { key: "grok", delayMs: 1840, path: initialPaths?.grok ?? "" },
-      { key: "mimo", delayMs: 2120, path: initialPaths?.mimo ?? "" },
+      { key: "opencode", delayMs: 1440, path: initialPaths?.opencode ?? "" },
+      { key: "grok", delayMs: 1680, path: initialPaths?.grok ?? "" },
+      { key: "codebuddy", delayMs: 1920, path: initialPaths?.codebuddy ?? "" },
+      { key: "mimo", delayMs: 2160, path: initialPaths?.mimo ?? "" },
     ];
     const cancelTasks = tasks
       .filter((task) => !autoResolvedAgentStateRef.current[task.key])
@@ -782,6 +772,12 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
     )));
   }, [setExternalAgents]);
 
+  const setNativeQuestions = useCallback((agentId: string, enabled: boolean) => {
+    setExternalAgents(agents => agents.map(agent =>
+      agent.id === agentId ? { ...agent, allowNativeUserQuestions: enabled } : agent));
+  }, [setExternalAgents]);
+  const opencodeQuestionAgent = externalAgents.find(agent => agent.id === "discovered_opencode");
+
   const handleGrokRuntimeChange = useCallback((runtime: 'acp' | 'streaming-json') => {
     setExternalAgents((agents) => {
       const managedId = "discovered_grok";
@@ -814,15 +810,17 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
         ? claudeCustomPath
         : agentKey === "copilot"
           ? copilotCustomPath
-          : agentKey === "codebuddy"
-            ? codebuddyCustomPath
-            : agentKey === "opencode"
-              ? opencodeCustomPath
-              : agentKey === "grok"
-                ? grokCustomPath
-                : agentKey === "mimo"
-                  ? mimoCustomPath
-                  : "";
+          : agentKey === "agy"
+            ? agyCustomPath
+            : agentKey === "codebuddy"
+              ? codebuddyCustomPath
+              : agentKey === "opencode"
+                ? opencodeCustomPath
+                : agentKey === "grok"
+                  ? grokCustomPath
+                  : agentKey === "mimo"
+                    ? mimoCustomPath
+                    : "";
     const result = await resolveAgentPath(agentKey, customPath, {
       refreshShellEnv: true,
       commandSource: customPath.trim() ? "manual" : "auto",
@@ -834,7 +832,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
         codexPath: result?.path || customPath.trim() || undefined,
       });
     }
-  }, [claudeCustomPath, codexCustomPath, copilotCustomPath, codebuddyCustomPath, opencodeCustomPath, grokCustomPath, mimoCustomPath, resolveAgentPath, refreshCodexIntegration]);
+  }, [claudeCustomPath, codexCustomPath, copilotCustomPath, agyCustomPath, codebuddyCustomPath, opencodeCustomPath, grokCustomPath, mimoCustomPath, resolveAgentPath, refreshCodexIntegration]);
 
   const handleResetCustomPath = useCallback(async (agentKey: ManagedAgentKey) => {
     if (agentKey === "codex") {
@@ -843,6 +841,8 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
       setClaudeCustomPath("");
     } else if (agentKey === "copilot") {
       setCopilotCustomPath("");
+    } else if (agentKey === "agy") {
+      setAgyCustomPath("");
     } else if (agentKey === "codebuddy") {
       setCodebuddyCustomPath("");
     } else if (agentKey === "opencode") {
@@ -1081,7 +1081,12 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
           <SettingsSection
             anchorId="ai-providers"
             title={t('ai.providers')}
-            actions={<AddProviderDropdown onAdd={handleAddProvider} />}
+            actions={
+              <AddProviderModal
+                onAdd={handleAddProvider}
+                configuredProviderIds={providers.map((p) => p.providerId)}
+              />
+            }
           >
             {providers.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border/60 p-6 text-center">
@@ -1173,6 +1178,15 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
               appServerStatus={codexAppServerStatus}
               onAppServerRuntimeChange={handleCodexRuntimeChange}
             />
+            {codexRuntime === 'app-server' && codexManagedAgent && (
+              <SettingCard>
+                <SettingRow label={t('ai.agentQuestions.title')} description={t('ai.agentQuestions.codexDescription')}>
+                  <Toggle checked={codexManagedAgent.allowNativeUserQuestions === true}
+                    onChange={enabled => setNativeQuestions(codexManagedAgent.id, enabled)}
+                    ariaLabel={t('ai.agentQuestions.title')} />
+                </SettingRow>
+              </SettingCard>
+            )}
           </SettingsSection>
 
           <SettingsSection
@@ -1212,6 +1226,22 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
           </SettingsSection>
 
           <SettingsSection
+            anchorId="ai-agy"
+            title={t('ai.agy.title')}
+            leading={<AgentIconBadge agent={{ id: "agy", icon: "agy", name: "Antigravity CLI" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
+          >
+            <CopilotCliCard
+              pathInfo={agyPathInfo}
+              isResolvingPath={isResolvingAgy}
+              customPath={agyCustomPath}
+              onCustomPathChange={setAgyCustomPath}
+              onRecheckPath={() => void handleCheckCustomPath("agy")}
+              onResetPath={() => void handleResetCustomPath("agy")}
+              i18nPrefix="ai.agy"
+            />
+          </SettingsSection>
+
+          <SettingsSection
             anchorId="ai-cursor"
             title={t('ai.cursor.title')}
             leading={<AgentIconBadge agent={{ id: "cursor", icon: "cursor", name: "Cursor" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
@@ -1224,6 +1254,52 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
               onAuthModeChange={handleCursorAuthModeChange}
               onSaveApiKey={handleSaveCursorApiKey}
               onRecheckPath={() => void handleCheckCustomPath("cursor")}
+            />
+          </SettingsSection>
+
+          <SettingsSection
+            title={t('ai.opencode.title')}
+            leading={<AgentIconBadge agent={{ id: "opencode", icon: "opencode", name: "OpenCode" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
+          >
+            <CopilotCliCard
+              pathInfo={opencodePathInfo}
+              isResolvingPath={isResolvingOpencode}
+              customPath={opencodeCustomPath}
+              onCustomPathChange={setOpencodeCustomPath}
+              onRecheckPath={() => void handleCheckCustomPath("opencode")}
+              onResetPath={() => void handleResetCustomPath("opencode")}
+              i18nPrefix="ai.opencode"
+            />
+            {opencodeQuestionAgent && opencodePathInfo?.available
+              && /(?:^|\s)v?1\.\d+\.\d+\b/i.test(opencodePathInfo.version ?? '') && (
+              <SettingCard>
+                <SettingRow label={t('ai.agentQuestions.title')} description={t('ai.agentQuestions.description')}>
+                  <Toggle checked={opencodeQuestionAgent.allowNativeUserQuestions === true}
+                    onChange={enabled => setNativeQuestions(opencodeQuestionAgent.id, enabled)}
+                    ariaLabel={t('ai.agentQuestions.title')} />
+                </SettingRow>
+              </SettingCard>
+            )}
+          </SettingsSection>
+
+          <SettingsSection
+            title={t('ai.grok.title')}
+            leading={<AgentIconBadge agent={{ id: "grok", icon: "grok", name: "Grok Build" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
+          >
+            <CopilotCliCard
+              pathInfo={grokPathInfo}
+              isResolvingPath={isResolvingGrok}
+              customPath={grokCustomPath}
+              onCustomPathChange={setGrokCustomPath}
+              onRecheckPath={() => void handleCheckCustomPath("grok")}
+              onResetPath={() => void handleResetCustomPath("grok")}
+              i18nPrefix="ai.grok"
+              grokRuntime={
+                externalAgents.find((a) => a.id === "discovered_grok")?.grokRuntime === "streaming-json"
+                  ? "streaming-json"
+                  : "acp"
+              }
+              onGrokRuntimeChange={handleGrokRuntimeChange}
             />
           </SettingsSection>
 
@@ -1246,42 +1322,15 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
               advancedOptions={codebuddyAdvancedOptions}
               onAdvancedOptionsChange={updateCodebuddyAdvancedOptions}
             />
-          </SettingsSection>
-
-          <SettingsSection
-            title={t('ai.opencode.title')}
-            leading={<AgentIconBadge agent={{ id: "opencode", icon: "opencode", name: "OpenCode" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
-          >
-            <CopilotCliCard
-              pathInfo={opencodePathInfo}
-              isResolvingPath={isResolvingOpencode}
-              customPath={opencodeCustomPath}
-              onCustomPathChange={setOpencodeCustomPath}
-              onRecheckPath={() => void handleCheckCustomPath("opencode")}
-              onResetPath={() => void handleResetCustomPath("opencode")}
-              i18nPrefix="ai.opencode"
-            />
-          </SettingsSection>
-
-          <SettingsSection
-            title={t('ai.grok.title')}
-            leading={<AgentIconBadge agent={{ id: "grok", icon: "grok", name: "Grok Build" }} variant="plain" className="h-5 w-5 text-muted-foreground/90" />}
-          >
-            <CopilotCliCard
-              pathInfo={grokPathInfo}
-              isResolvingPath={isResolvingGrok}
-              customPath={grokCustomPath}
-              onCustomPathChange={setGrokCustomPath}
-              onRecheckPath={() => void handleCheckCustomPath("grok")}
-              onResetPath={() => void handleResetCustomPath("grok")}
-              i18nPrefix="ai.grok"
-              grokRuntime={
-                externalAgents.find((a) => a.id === "discovered_grok")?.grokRuntime === "streaming-json"
-                  ? "streaming-json"
-                  : "acp"
-              }
-              onGrokRuntimeChange={handleGrokRuntimeChange}
-            />
+            {codebuddyManagedAgent && (
+              <SettingCard>
+                <SettingRow label={t('ai.agentQuestions.title')} description={t('ai.agentQuestions.description')}>
+                  <Toggle checked={codebuddyManagedAgent.allowNativeUserQuestions === true}
+                    onChange={enabled => setNativeQuestions(codebuddyManagedAgent.id, enabled)}
+                    ariaLabel={t('ai.agentQuestions.title')} />
+                </SettingRow>
+              </SettingCard>
+            )}
           </SettingsSection>
 
           <SettingsSection
@@ -1388,6 +1437,7 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
                   <span className="text-xs text-muted-foreground">{t('ai.chatHistory.messageCap.unit')}</span>
                 </div>
               </SettingRow>
+              <ChatHistoryStorageUsage />
               <SettingRow
                 anchorId="ai-chat-history-auto-llm-title"
                 label={t('ai.chatHistory.autoLlmTitle')}
@@ -1399,24 +1449,23 @@ const SettingsAITab: React.FC<SettingsAITabProps> = ({
                   ariaLabel={t('ai.chatHistory.autoLlmTitle')}
                 />
               </SettingRow>
-              {autoLlmTitle && (
-                <SettingRow
-                  anchorId="ai-chat-history-title-model"
-                  label={t('ai.chatHistory.titleModel')}
-                  description={t('ai.chatHistory.titleModel.description')}
-                >
-                  <TitleModelPicker
-                    providers={providers}
-                    activeProviderId={activeProviderId}
-                    activeModelId={activeModelId}
-                    agentProviderMap={agentProviderMap}
-                    agentModelMap={agentModelMap}
-                    value={titleModel}
-                    onChange={setTitleModel}
-                    t={t}
-                  />
-                </SettingRow>
-              )}
+              <SettingRow
+                anchorId="ai-chat-history-title-model"
+                label={t('ai.chatHistory.titleModel')}
+                description={t('ai.chatHistory.titleModel.description')}
+              >
+                <TitleModelPicker
+                  providers={providers}
+                  activeProviderId={activeProviderId}
+                  activeModelId={activeModelId}
+                  agentProviderMap={agentProviderMap}
+                  agentModelMap={agentModelMap}
+                  value={titleModel}
+                  onChange={setTitleModel}
+                  t={t}
+                />
+              </SettingRow>
+              <TitleNamingPreference />
             </SettingCard>
           </SettingsSection>
 

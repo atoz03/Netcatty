@@ -43,7 +43,7 @@ import {
   type UserSkillSlashOption,
 } from '../../infrastructure/ai/quickMessages';
 import { SlashCommandPicker } from './SlashCommandPicker';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useI18n } from '../../application/i18n/I18nProvider';
 import { createPortal } from 'react-dom';
 import type { FormEvent } from 'react';
@@ -207,6 +207,12 @@ const ComposerSendUi = React.memo(function ComposerSendUi({
 
 interface ChatInputProps {
   value: string;
+  /**
+   * Monotonic revision bumped by the parent whenever an authoritative reset
+   * (e.g. post-send draft clear) must be applied to the uncontrolled textarea
+   * even when `value` stayed equal across renders (such as `""` -> `""`).
+   */
+  valueRevision?: number;
   onChange: (value: string) => void;
   onSend: (textOverride?: string) => void;
   onCompact?: () => void;
@@ -257,6 +263,7 @@ interface ChatInputProps {
   hosts?: Array<{ sessionId: string; hostname: string; label: string; connected: boolean; protocol?: string }>;
   /** Explicit signal that the active tab/scope is a VNC or RDP remote desktop. */
   isRemoteDesktopContext?: boolean;
+  onSendWithGrokMode?: (text: string) => void;
   /** Optional handler invoked when a remote desktop quick prompt chip is clicked. */
   onSendQuickPrompt?: (promptText: string) => void;
   /** Force-show remote desktop quick prompt chips (auto-shown when a remote screen image is attached). */
@@ -303,6 +310,7 @@ interface ChatInputProps {
 
 const ChatInput: React.FC<ChatInputProps> = ({
   value,
+  valueRevision = 0,
   onChange,
   onSend,
   onCompact,
@@ -335,6 +343,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   hosts = [],
   isRemoteDesktopContext = false,
   onSendQuickPrompt,
+  onSendWithGrokMode,
   showRemoteScreenQuickPrompts,
   notes = [],
   onMentionNote,
@@ -548,15 +557,18 @@ const ChatInput: React.FC<ChatInputProps> = ({
     textareaRef.current?.value ?? composerTextRef.current
   ), []);
 
-  useEffect(() => {
-    if (value === pushedParentTextRef.current) return;
+  const lastValueRevisionRef = useRef(valueRevision);
+  useLayoutEffect(() => {
+    const revisionChanged = valueRevision !== lastValueRevisionRef.current;
+    lastValueRevisionRef.current = valueRevision;
+    if (!revisionChanged && value === pushedParentTextRef.current) return;
     pushedParentTextRef.current = value;
     composerTextRef.current = value;
     if (textareaRef.current && textareaRef.current.value !== value) {
       textareaRef.current.value = value;
     }
     syncHasComposerText(value);
-  }, [syncHasComposerText, value]);
+  }, [syncHasComposerText, value, valueRevision]);
 
   const commitComposerText = useCallback((next: string) => {
     composerTextRef.current = next;
@@ -568,13 +580,20 @@ const ChatInput: React.FC<ChatInputProps> = ({
     onChange(next);
   }, [onChange, syncHasComposerText]);
 
+  const syncUncommittedComposerText = useCallback(() => {
+    const current = readComposerText();
+    if (current !== pushedParentTextRef.current) {
+      commitComposerText(current);
+    }
+  }, [commitComposerText, readComposerText]);
+
   const parkedRef = useRef(parked);
   useEffect(() => {
     const becameParked = parked && !parkedRef.current;
     parkedRef.current = parked;
     if (!becameParked) return;
-    commitComposerText(readComposerText());
-  }, [commitComposerText, parked, readComposerText]);
+    syncUncommittedComposerText();
+  }, [parked, syncUncommittedComposerText]);
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -1406,7 +1425,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               setAiComposerComposing(false);
               handleInputChange(e.currentTarget.value);
             }}
-            onBlur={() => commitComposerText(readComposerText())}
+            onBlur={syncUncommittedComposerText}
             onKeyDown={handleTextareaKeyDown}
             placeholder={placeholder || (isStreaming && canSteer ? t('ai.codex.steer.placeholder') : defaultPlaceholder)}
             disabled={composerDisabled}
@@ -1672,6 +1691,22 @@ const ChatInput: React.FC<ChatInputProps> = ({
                     <span className="flex-1 text-foreground/85">{t('ai.chat.menuMentionHost')}</span>
                     {hosts.length > 0 && <ChevronRight size={10} className="text-muted-foreground/50" />}
                   </button>
+                  {onSendWithGrokMode && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={composerDisabled || isStreaming || (!hasTextStore.get() && !hasTerminalSelectionAttachment && !hasImageAttachment)}
+                      onClick={() => {
+                        const text = readComposerText();
+                        closeAllMenus();
+                        onSendWithGrokMode(text);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-[12px] hover:bg-muted/30 cursor-pointer whitespace-nowrap disabled:opacity-40"
+                    >
+                      <MessageSquare size={13} className="text-muted-foreground/60" />
+                      {t('ai.grok.chooseModeAndSend')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
@@ -1977,6 +2012,7 @@ function contextUsageEqual(
 function chatInputPropsAreEqual(prev: ChatInputProps, next: ChatInputProps): boolean {
   return (
     prev.value === next.value
+    && prev.valueRevision === next.valueRevision
     && prev.onChange === next.onChange
     && prev.onSend === next.onSend
     && prev.onCompact === next.onCompact
@@ -2008,6 +2044,7 @@ function chatInputPropsAreEqual(prev: ChatInputProps, next: ChatInputProps): boo
     && prev.onRemoveFile === next.onRemoveFile
     && prev.hosts === next.hosts
     && prev.isRemoteDesktopContext === next.isRemoteDesktopContext
+    && prev.onSendWithGrokMode === next.onSendWithGrokMode
     && prev.onSendQuickPrompt === next.onSendQuickPrompt
     && prev.showRemoteScreenQuickPrompts === next.showRemoteScreenQuickPrompts
     && prev.notes === next.notes

@@ -48,6 +48,7 @@ export const getSftpTreeEntryOpenAction = (
 export const SftpPaneTreeView = React.memo<SftpPaneTreeViewProps>(({
   pane,
   side,
+  isPaneFocused = true,
   onPrepareSelection,
   onLoadChildren,
   onMoveEntriesToPath,
@@ -64,6 +65,8 @@ export const SftpPaneTreeView = React.memo<SftpPaneTreeViewProps>(({
   onReceiveFromOtherPane,
   onOpenFileWithSystemDefault,
   onOpenFileWith,
+  onOpenInExternalEditor,
+  externalEditorLabel,
   onEditFile,
   onDownloadFile,
   onDownloadFiles,
@@ -227,6 +230,8 @@ export const SftpPaneTreeView = React.memo<SftpPaneTreeViewProps>(({
   onOpenFileWithSystemDefaultRef.current = onOpenFileWithSystemDefault;
   const onOpenFileWithRef = useRef(onOpenFileWith);
   onOpenFileWithRef.current = onOpenFileWith;
+  const onOpenInExternalEditorRef = useRef(onOpenInExternalEditor);
+  onOpenInExternalEditorRef.current = onOpenInExternalEditor;
   const onEditFileRef = useRef(onEditFile);
   onEditFileRef.current = onEditFile;
   const onDownloadFileRef = useRef(onDownloadFile);
@@ -950,7 +955,11 @@ export const SftpPaneTreeView = React.memo<SftpPaneTreeViewProps>(({
     handleNodeDragLeave,
     handleNodeContextMenu,
   });
+  const keyboardSelectionContainsTarget = isPaneFocused && contextTarget != null && selectedPaths.has(contextTarget.entryPath);
   const contextMenuContent = useSftpPaneTreeContextMenu({
+    isPaneFocused,
+    keyboardSelectionContainsTarget,
+    keyboardTargetsEntry: keyboardSelectionContainsTarget && selectedPaths.size === 1,
     contextTarget,
     pane,
     toggleExpand,
@@ -978,6 +987,8 @@ export const SftpPaneTreeView = React.memo<SftpPaneTreeViewProps>(({
     onNavigateToRef,
     onOpenFileWithSystemDefaultRef,
     onOpenFileWithRef,
+    onOpenInExternalEditorRef,
+    externalEditorLabel,
     onEditFileRef,
     onDownloadFileRef,
     onDownloadFilesRef,

@@ -3,6 +3,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const emptyEnvKeys = process.env.NETCATTY_WORKER_EMPTY_ENV_KEYS;
+if (emptyEnvKeys) {
+  for (const key of JSON.parse(emptyEnvKeys)) process.env[key] ??= "";
+  delete process.env.NETCATTY_WORKER_EMPTY_ENV_KEYS;
+}
+
 const { createTerminalWorkerRuntime } = require("./runtime.cjs");
 const tempDirBridge = require("../bridges/tempDirBridge.cjs");
 const { handleZmodemDragDropUpload } = require("../bridges/zmodemDragDropHandler.cjs");
@@ -343,6 +349,14 @@ function main() {
       sshBridge.registerHandlers(ipcMain);
       terminalBridge.registerHandlers(ipcMain, { workerRuntime: true });
       sftpBridge.registerHandlers(ipcMain);
+      const sshChannelBridge = require("../bridges/sshChannelBridge.cjs");
+      const workerUserDataDir = process.env.NETCATTY_USER_DATA_DIR || undefined;
+      sshChannelBridge.init({
+        sessions,
+        sftpClients,
+        ...(workerUserDataDir ? { userDataDir: workerUserDataDir } : {}),
+      });
+      sshChannelBridge.registerHandlers(ipcMain);
       registerPortForwardingWorkerBridge(ipcMain);
       registerRemoteDesktopWorkerBridge(ipcMain);
       transferBridge.registerHandlers(ipcMain);

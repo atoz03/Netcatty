@@ -82,7 +82,7 @@ test('first keystrokes stay local so IME and Chromium spellcheck cannot stall th
   assert.match(source, /autoCapitalize="off"/);
   assert.match(source, /nativeEvent\.isComposing/);
   assert.match(source, /onCompositionEnd=/);
-  assert.match(source, /onBlur=\{\(\) => commitComposerText\(readComposerText\(\)\)\}/);
+  assert.match(source, /onBlur=\{syncUncommittedComposerText\}/);
   assert.match(source, /onChangeRef\.current\(textareaRef\.current\?\.value \?\? composerTextRef\.current\)/);
   assert.doesNotMatch(source, /onSend\(\);\s*commitComposerText\(''\);/);
   assert.match(source, /defaultValue=\{value\}/);
@@ -411,4 +411,21 @@ test('renders vault note attachment chips with the note title', () => {
 
   assert.match(source, /file\.vaultNoteId \? \(/);
   assert.match(source, /\{file\.vaultNoteTitle \|\| file\.filename\}/);
+});
+
+test('valueRevision clears the uncontrolled textarea even when value stays empty across renders', () => {
+  const chatInputSource = readFileSync(new URL('./ChatInput.tsx', import.meta.url), 'utf8');
+  const sidePanelSource = readFileSync(new URL('../AIChatSidePanel.tsx', import.meta.url), 'utf8');
+  const contentSource = readFileSync(new URL('../AIChatPanelContent.tsx', import.meta.url), 'utf8');
+
+  assert.match(chatInputSource, /valueRevision\?: number/);
+  assert.match(chatInputSource, /prev\.valueRevision === next\.valueRevision/);
+  assert.match(chatInputSource, /const revisionChanged = valueRevision !== lastValueRevisionRef\.current/);
+  assert.match(chatInputSource, /if \(!revisionChanged && value === pushedParentTextRef\.current\) return/);
+  assert.match(sidePanelSource, /setComposerValueRevision\(\(rev\) => rev \+ 1\)/);
+  assert.match(sidePanelSource, /inputValueRevision=\{composerValueRevision\}/);
+  assert.match(contentSource, /valueRevision=\{inputValueRevision\}/);
+  assert.match(chatInputSource, /useLayoutEffect\(\(\) => \{\s*const revisionChanged = valueRevision !== lastValueRevisionRef\.current/);
+  assert.match(chatInputSource, /onBlur=\{syncUncommittedComposerText\}/);
+  assert.match(sidePanelSource, /const keepPendingText = pending != null && pending !== submittedText;/);
 });

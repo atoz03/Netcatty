@@ -41,6 +41,7 @@ import {
 import type { CloudAdapter } from '../adapters';
 import type { SyncManagerState } from '../CloudSyncManager';
 import { getConvergentSyncLocalConfig } from '../convergentSyncConfig';
+import { deleteSyncBlobsFromIdb } from './syncBlobIdbStorage';
 
 /**
  * The generic storage helpers these mixin methods call on their host.
@@ -757,7 +758,9 @@ export function handleStorageEventImpl(this: SyncManagerStorageHost, event: Stor
         // config/resource changes do on the connect path (authMethods).
         if (credentialChanged) {
           try {
-            this.removeFromStorage(this.syncBaseKey(provider));
+            const baseKey = this.syncBaseKey(provider);
+            this.removeFromStorage(baseKey);
+            void deleteSyncBlobsFromIdb([baseKey]);
             this.removeFromStorage(this.convergentProviderBaselineKey(provider));
             this.clearSyncAnchor(provider);
           } catch {

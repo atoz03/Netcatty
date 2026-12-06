@@ -723,6 +723,8 @@ export class CloudSyncManager {
       overrideShrink?: boolean;
       applyConvergentPayload?: ConvergentPayloadApplier;
       signal?: AbortSignal;
+      /** One-shot manual sync: skip the convergent fan-out to all providers. */
+      forceSingleProvider?: boolean;
     } = {},
   ): Promise<SyncResult> {
     const previous = this.activeSyncAbortSignal;
@@ -1012,7 +1014,7 @@ export class CloudSyncManager {
     return reencryptSyncStorageImpl.call(this, oldKey, newKey, newConfig);
   }
 
-  private clearSyncBase(): void {
+  private clearSyncBase(): Promise<void> {
     return clearSyncBaseImpl.call(this);
   }
 

@@ -131,6 +131,7 @@ interface CloudSyncDialogsProps {
   setIsUnlocking: BooleanSetter;
   showClearLocalDialog: boolean;
   setShowClearLocalDialog: BooleanSetter;
+  /** Must read the newest vault on every call: it doubles as a mid-cycle rebase reader. */
   onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
   onApplyPayload: RemotePayloadApplier;
   onApplyConvergentPayload: ConvergentPayloadApplier;
@@ -904,7 +905,8 @@ export const CloudSyncDialogs: React.FC<CloudSyncDialogsProps> = ({
                                                 await Promise.resolve(onApplyPayload(portableMerged, {
                                                     capturedPayload: localPayload,
                                                     preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
-                    readLiveLocalPayload: onBuildPayload,
+                                                    // Always the newest vault: SyncDashboard passes a ref-backed builder.
+                                                    readLiveLocalPayload: onBuildPayload,
                                                 }));
                                                 if (result.remoteFile) {
                                                     await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {

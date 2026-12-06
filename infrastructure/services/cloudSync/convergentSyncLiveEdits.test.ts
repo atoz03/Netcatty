@@ -15,12 +15,16 @@ import {
   createConvergentSyncStateFromPayload,
   materializeConvergentSyncState,
   materializeSyncPayloadFromConvergentState,
+  mergeConvergentSyncStates,
   rebaseSyncPayloadOverLiveLocalEdits,
   withConvergentSyncEnvelope,
 } from '../../../domain/convergentSync/index.ts';
 import { EncryptionService } from '../EncryptionService.ts';
 import type { CloudAdapter } from '../adapters/index.ts';
-import { syncConvergentProvidersUnlockedImpl } from './convergentSyncRuntimeMethods.ts';
+import {
+  resolveConvergentConflictAndSyncImpl,
+  syncConvergentProvidersUnlockedImpl,
+} from './convergentSyncRuntimeMethods.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -394,6 +398,149 @@ test('preferLocal with a failed upload does not turn the next cycle into a delet
     );
     assert.deepEqual(hostLabels(written[0]).sort(), ['host-1:local-edit-label', 'host-2:remote-only']);
   } finally {
+    encryption.restore();
+  }
+});
+
+async function loadProductionRebase() {
+  // application/syncPayload reads storage-backed settings at import time.
+  if (typeof (globalThis as { localStorage?: unknown }).localStorage === 'undefined') {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        clear: () => store.clear(),
+        getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+        setItem: (key: string, value: string) => store.set(key, String(value)),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+  }
+  return import('../../../application/syncPayload.ts');
+}
+
+/**
+ * The production applier shape (SettingsSyncTab / AppSideEffects): fill in the
+ * window's live reader, prepare, then write through `apply()`.
+ */
+async function productionApplier(vault: { current: SyncPayload }, written: SyncPayload[]) {
+  const { prepareRebasedPayloadApply, withLiveLocalPayloadReader } = await loadProductionRebase();
+  return async (
+    incoming: SyncPayload,
+    commitReplica: () => Promise<void>,
+    context?: SyncApplyContext,
+  ): Promise<SyncAppliedPayload> => {
+    const prepared = await prepareRebasedPayloadApply(
+      withLiveLocalPayloadReader(context, async () => vault.current),
+      incoming,
+      async (toApply) => async () => {
+        vault.current = toApply;
+        written.push(toApply);
+        await commitReplica();
+      },
+    );
+    await prepared.apply();
+    const applied = prepared.appliedPayload();
+    return applied !== incoming ? applied : undefined;
+  };
+}
+
+test('the production applier writes remote changes when nothing moved during the cycle', async () => {
+  const encryption = installEncryptionDouble();
+  try {
+    const captured = payload('base-label');
+    const state = createConvergentSyncStateFromPayload(captured, 'seed', NOW);
+    const remoteState = applyLegacySyncPayload(
+      state,
+      captured,
+      payload('remote-label', [{ id: 'host-2', label: 'remote-only' }]),
+      'remote-device',
+      NOW + 1000,
+    );
+    const github = adapter(encryption.register(withConvergentSyncEnvelope(remoteState, { syncedAt: NOW + 1000 })));
+    const subject = manager(state, { github });
+    const vault = { current: captured };
+    const written: SyncPayload[] = [];
+
+    const results = await syncConvergentProvidersUnlockedImpl.call(subject, captured, {
+      now: () => NOW + 2000,
+      jitter: async () => {},
+      applyPayload: await productionApplier(vault, written),
+    });
+
+    assert.equal(results.get('github')?.success, true);
+    assert.deepEqual(
+      hostLabels(vault.current),
+      ['host-1:remote-label', 'host-2:remote-only'],
+      'the vault receives the remote edit and the remote addition, not its pre-sync copy',
+    );
+    assert.equal(subject.state.pendingLocalSync, false, 'nothing local is left to upload');
+    assert.deepEqual(
+      hostLabels(materializeSyncPayloadFromConvergentState(subject.replica, { syncedAt: NOW })),
+      hostLabels(vault.current),
+      'vault and replica agree, so the next cycle derives no local writes',
+    );
+  } finally {
+    encryption.restore();
+  }
+});
+
+test('resolving a conflict for the non-displayed candidate writes it and keeps unsynced vault edits', async () => {
+  const encryption = installEncryptionDouble();
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        locks: {
+          request: async (_name: string, _options: unknown, callback: (lock: object) => unknown) => callback({}),
+        },
+      },
+    });
+    const base = payload('base', [{ id: 'host-2', label: 'second' }]);
+    const seed = createConvergentSyncStateFromPayload(base, 'seed', NOW);
+    const left = applyLegacySyncPayload(seed, base, payload('left', [{ id: 'host-2', label: 'second' }]), 'left-device', NOW + 1);
+    const right = applyLegacySyncPayload(seed, base, payload('right', [{ id: 'host-2', label: 'second' }]), 'right-device', NOW + 2);
+    const conflicted = mergeConvergentSyncStates(left, right);
+    const displayed = materializeSyncPayloadFromConvergentState(conflicted, { syncedAt: NOW });
+    const shownLabel = displayed.hosts?.[0]?.label;
+    const conflict = materializeConvergentSyncState(conflicted).conflicts.find(
+      (entry) => entry.address.kind === 'entity-field' && entry.address.field === 'label',
+    )!;
+    const chosen = conflict.candidates.find((candidate) => candidate.value !== shownLabel)!;
+    const github = adapter(encryption.register(withConvergentSyncEnvelope(conflicted, { syncedAt: NOW }), 2));
+    const subject = manager(conflicted, { github });
+
+    // The vault shows the materialized winner plus an edit not yet synced.
+    const vault = {
+      current: {
+        ...displayed,
+        hosts: (displayed.hosts ?? []).map((entry) => (
+          entry.id === 'host-2' ? { ...entry, label: 'unsynced-edit' } : entry
+        )),
+      },
+    };
+    const written: SyncPayload[] = [];
+    await resolveConvergentConflictAndSyncImpl.call(
+      subject,
+      JSON.stringify(['entity-field', 'hosts', 'host-1', 'label']),
+      `${chosen.dot.deviceId}:${chosen.dot.counter}`,
+      await productionApplier(vault, written),
+    );
+
+    assert.deepEqual(
+      hostLabels(vault.current).sort(),
+      [`host-1:${String(chosen.value)}`, 'host-2:unsynced-edit'],
+      'the chosen candidate reaches the vault and the unsynced edit survives',
+    );
+    assert.equal(
+      materializeSyncPayloadFromConvergentState(subject.replica, { syncedAt: NOW }).hosts?.[0]?.label,
+      chosen.value,
+    );
+    assert.equal(subject.state.convergentConflicts.length, 0);
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
     encryption.restore();
   }
 });

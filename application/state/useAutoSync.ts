@@ -45,6 +45,7 @@ import {
   sanitizeHostsForSync,
   sanitizePortForwardingRulesForSync,
   shouldPromptCloudVaultRecovery,
+  withLiveLocalPayloadReader,
 } from '../syncPayload';
 import { commitPluginSidecarsAfterSuccessfulSync } from '../pluginSyncSidecarBridge';
 import { readInterruptedVaultApply } from '../localVaultBackups';
@@ -360,7 +361,19 @@ export const useAutoSync = (config: AutoSyncConfig) => {
     // payload would invent local edits that never happened.
     readLiveLocalPayload: () => buildPayloadRef.current(),
   }), []);
-  
+  // Convergent runtimes hand their appliers only the payload a cycle captured.
+  // This hook built that payload, so it supplies the matching live reader;
+  // without one the main window's applier writes the cycle's pre-edit snapshot
+  // over anything the user changed while the cycle ran.
+  const applyConvergentPayloadWithLiveReader = useCallback<ConvergentPayloadApplier>(
+    (payload, commitReplica, context) => onApplyConvergentPayload(
+      payload,
+      commitReplica,
+      withLiveLocalPayloadReader(context, () => buildPayloadRef.current()),
+    ),
+    [onApplyConvergentPayload],
+  );
+
   // Sync now handler - get fresh state directly from manager
   const syncNow = useCallback(async (options?: SyncNowOptions): Promise<boolean> => {
     if (!enabled) return false;
@@ -501,7 +514,7 @@ export const useAutoSync = (config: AutoSyncConfig) => {
           ...(options?.conflictActionOverride
             ? { conflictActionOverride: options.conflictActionOverride }
             : {}),
-          applyConvergentPayload: onApplyConvergentPayload,
+          applyConvergentPayload: applyConvergentPayloadWithLiveReader,
         },
       );
 
@@ -548,7 +561,13 @@ export const useAutoSync = (config: AutoSyncConfig) => {
       commitPluginSidecarsAfterSuccessfulSync(payload, resultList);
 
       lastSyncedDataRef.current = dataHash;
-      manager.setPendingLocalSync(rebasedLocalEdits || manager.getState().pendingLocalSync);
+      // Convergent cycles set `pendingLocalSync` themselves, including edits
+      // their appliers had to rebase. The legacy path never touches it, so a
+      // flag raised before this cycle uploaded those edits must not survive it:
+      // only a rebased apply leaves newer local values to push.
+      if (!currentConvergentConfig.initialized) {
+        manager.setPendingLocalSync(rebasedLocalEdits);
+      }
 
       // Successful sync implies a successful per-provider
       // `checkProviderConflict` (which inspects remote) — equivalent
@@ -577,7 +596,7 @@ export const useAutoSync = (config: AutoSyncConfig) => {
     } finally {
       isSyncRunningRef.current = false;
     }
-  }, [enabled, sync, buildPayload, onApplyConvergentPayload, onApplyPayload, applyContextFor, t]);
+  }, [enabled, sync, buildPayload, applyConvergentPayloadWithLiveReader, onApplyPayload, applyContextFor, t]);
 
   const syncNowRef = useRef(syncNow);
   useEffect(() => {

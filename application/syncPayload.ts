@@ -30,10 +30,11 @@ import {
   reconcileInboundAutoCloseOnExit,
   retainLocalHostLastConnectedAt,
   sanitizeHostsForSync,
+  type ReadLiveLocalPayload,
   type SyncApplyContext,
   type SyncPayload,
 } from '../domain/sync';
-import { rebaseSyncPayloadOverLiveLocalEdits } from '../domain/convergentSync';
+import { cloudSyncPayloadsEqual, rebaseSyncPayloadOverLiveLocalEdits } from '../domain/convergentSync';
 import { migrateLegacyCommandBlocklist } from '../domain/commandBlocklist';
 import { normalizeGlobalDefaultProxyProfileId } from '../domain/globalDefaultProxy';
 import { migrateHostsFromLegacyLineTimestamps } from '../domain/host';
@@ -1522,6 +1523,24 @@ export function rebaseIncomingSyncPayload(
   );
 }
 
+/**
+ * Give an apply context the caller's live-payload reader unless it already
+ * carries one.
+ *
+ * Sync runtimes only know the payload a cycle captured, so the window that
+ * built that payload supplies the reader. `readLive` must go through a ref (or
+ * otherwise read current state): a builder closed over the render that started
+ * the cycle returns the captured vault again and hides every mid-cycle edit.
+ */
+export function withLiveLocalPayloadReader(
+  context: SyncApplyContext | undefined,
+  readLive: ReadLiveLocalPayload,
+): SyncApplyContext | undefined {
+  return context?.capturedPayload && !context.readLiveLocalPayload
+    ? { ...context, readLiveLocalPayload: readLive }
+    : context;
+}
+
 export interface PreparedRebasedPayloadApply {
   /** Payload prepared for the write, before the final freshness re-check. */
   payload: SyncPayload;
@@ -1562,6 +1581,10 @@ export async function prepareRebasedPayloadApply(
     }
   };
 
+  // The vault as it was when `current` was prepared. The re-check compares the
+  // vault against this read, never against `current`: nothing has been written
+  // yet, so the vault still differs from `current` by every incoming change, and
+  // rebasing `current` over it would write the pre-sync vault back.
   const live = await readLiveSafely();
   let current = live ? rebaseIncomingSyncPayload(context, live, incoming) : incoming;
   let run = await prepare(current);
@@ -1570,13 +1593,21 @@ export async function prepareRebasedPayloadApply(
     payload: current,
     appliedPayload: () => current,
     apply: async () => {
-      if (readLive) {
-        const liveNow = await readLiveSafely();
-        if (liveNow) {
-          const rebased = rebaseSyncPayloadOverLiveLocalEdits(current, liveNow, current);
-          if (rebased !== current) {
+      const liveNow = await readLiveSafely();
+      if (liveNow && !(live && cloudSyncPayloadsEqual(live, liveNow))) {
+        // The vault moved after preparation: fold every edit since the cycle
+        // captured its snapshot over the incoming payload again.
+        const rebased = rebaseIncomingSyncPayload(context, liveNow, incoming);
+        if (rebased !== current) {
+          try {
+            const rerun = await prepare(rebased);
             current = rebased;
-            run = await prepare(current);
+            run = rerun;
+          } catch (error) {
+            // The protective backup and the apply-in-progress marker already
+            // exist, so throwing here would report an interrupted apply that
+            // never touched the vault. Keep the write prepared before them.
+            console.warn('[Sync] Could not prepare the re-read local payload; writing the prepared one:', error);
           }
         }
       }

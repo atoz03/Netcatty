@@ -11,6 +11,7 @@ import {
   getEffectivePortForwardingRulesForSync,
   prepareLocalVaultPayloadApply,
   prepareRebasedPayloadApply,
+  withLiveLocalPayloadReader,
   type PreparedRebasedPayloadApply,
 } from "../../../application/syncPayload";
 import { applyProtectedSyncPayload } from "../../../application/localVaultBackups";
@@ -80,9 +81,7 @@ export default function SettingsSyncTab(props: {
   // freshness reader defaults to it when the caller does not supply one.
   const withFreshLocalReader = useCallback(
     (context: SyncApplyContext | undefined): SyncApplyContext | undefined =>
-      context?.capturedPayload && !context.readLiveLocalPayload
-        ? { ...context, readLiveLocalPayload: () => onBuildPayloadRef.current() }
-        : context,
+      withLiveLocalPayloadReader(context, () => onBuildPayloadRef.current()),
     [],
   );
 

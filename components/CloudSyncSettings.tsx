@@ -73,6 +73,17 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
     const { t, resolvedLocale } = useI18n();
     const sync = useCloudSync();
 
+    // Sync handlers outlive the render that started them: a cycle spends
+    // seconds on the network while the vault keeps changing. Rebase readers and
+    // freshness checks must see the newest vault, so they read the builder
+    // through this ref instead of the `onBuildPayload` closed over at click time
+    // (which would return the captured vault again and hide every edit).
+    const onBuildPayloadRef = useRef(onBuildPayload);
+    useEffect(() => {
+        onBuildPayloadRef.current = onBuildPayload;
+    }, [onBuildPayload]);
+    const buildLatestPayload = useCallback(() => onBuildPayloadRef.current(), []);
+
     const normalizeEndpoint = (value: string): string => {
         const trimmed = value.trim();
         if (!trimmed) return trimmed;
@@ -335,7 +346,9 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
         try {
             await initializePreparedConvergentMigration({
                 prepared: preparedConvergentMigration,
-                buildCurrentPayload: onBuildPayload,
+                // Its "changed while publishing" check runs after network round
+                // trips, so it must read the newest vault.
+                buildCurrentPayload: buildLatestPayload,
                 buildPreApplyPayload: onBuildLocalPayload,
                 preparePayloadApply: onPrepareMigrationPayload,
                 translateProtectiveBackupFailure: (message) =>
@@ -350,7 +363,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
         } finally {
             setConvergentBusy(false);
         }
-    }, [onPrepareMigrationPayload, onBuildLocalPayload, onBuildPayload, preparedConvergentMigration, sync, t]);
+    }, [onPrepareMigrationPayload, onBuildLocalPayload, buildLatestPayload, preparedConvergentMigration, sync, t]);
 
     const handleResolveConvergentConflict = useCallback(async (
         addressKey: string,
@@ -390,8 +403,10 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
         try {
             const results = await sync.downgradeConvergentSync(
                 true,
+                // The runtime also uses this builder as the live reader when it
+                // applies the downgraded payload, after its provider round trips.
                 async () => {
-                    const localPayload = await onBuildPayload();
+                    const localPayload = await buildLatestPayload();
                     if (!ensureSyncablePayload(localPayload)) {
                         throw new Error(t('sync.credentialsUnavailable'));
                     }
@@ -410,7 +425,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
         } finally {
             setConvergentBusy(false);
         }
-    }, [ensureSyncablePayload, onApplyConvergentPayload, onBuildPayload, sync, t]);
+    }, [buildLatestPayload, ensureSyncablePayload, onApplyConvergentPayload, sync, t]);
 
     // Handle conflict detection
     useEffect(() => {
@@ -704,7 +719,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
                 await Promise.resolve(onApplyPayload(portableMerged, {
                     capturedPayload: payload,
                     preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
-                    readLiveLocalPayload: onBuildPayload,
+                    readLiveLocalPayload: buildLatestPayload,
                 }));
                 if (result.remoteFile) {
                     await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
@@ -781,7 +796,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
                             await Promise.resolve(onApplyPayload(portableMerged, {
                                 capturedPayload: localPayload,
                                 preserveDeletions: isPreserveDeletionsStrategy(sync.syncStrategy),
-                    readLiveLocalPayload: onBuildPayload,
+                                readLiveLocalPayload: buildLatestPayload,
                             }));
                             if (result.remoteFile) {
                                 await sync.commitRemoteInspection(result.provider, result.remoteFile, portableMerged, {
@@ -1054,7 +1069,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
                 setIsUnlocking={setIsUnlocking}
                 showClearLocalDialog={showClearLocalDialog}
                 setShowClearLocalDialog={setShowClearLocalDialog}
-                onBuildPayload={onBuildPayload}
+                onBuildPayload={buildLatestPayload}
                 onApplyPayload={onApplyPayload}
                 onApplyConvergentPayload={onApplyConvergentPayload}
                 onClearLocalData={onClearLocalData}

@@ -1028,7 +1028,13 @@ async function prepareConvergentConflictResolutionImpl(
   now = Date.now(),
   pluginSidecars?: SyncPayload['pluginSidecars'],
   aiSessions?: SyncPayload['aiSessions'],
-): Promise<{ state: ConvergentSyncStateV2; payload: SyncPayload; now: number }> {
+): Promise<{
+  state: ConvergentSyncStateV2;
+  payload: SyncPayload;
+  /** The replica as materialized before the resolution, with the same sidecars and chats. */
+  unresolvedPayload: SyncPayload;
+  now: number;
+}> {
   const replica = await this.loadConvergentReplica();
   if (!replica) throw new Error('Convergent sync replica is unavailable');
   const conflict = currentConflicts(replica.state).find(
@@ -1049,6 +1055,7 @@ async function prepareConvergentConflictResolutionImpl(
   return {
     state: resolved,
     payload: materializedPayload(resolved, now, pluginSidecars, aiSessions),
+    unresolvedPayload: materializedPayload(replica.state, now, pluginSidecars, aiSessions),
     now,
   };
 }
@@ -1081,10 +1088,12 @@ export async function resolveConvergentConflictAndSyncImpl(
       this.notifyStateChange();
       committed = true;
     }, {
-      // `prepared.payload` is the materialized replica; telling the applier
-      // which snapshot the resolution was derived from lets it keep vault edits
-      // that are not in the replica (it only rebases when a reader is supplied).
-      capturedPayload: prepared.payload,
+      // The resolution was derived from the unresolved replica, so that is the
+      // base an applier rebases over: vault edits not in the replica survive and
+      // the chosen candidate still lands (it only rebases when a reader is
+      // supplied). Basing it on `prepared.payload` itself would make the vault's
+      // currently displayed candidate look like a local edit and keep it.
+      capturedPayload: prepared.unresolvedPayload,
     });
     if (!committed) {
       throw new Error('Convergent conflict apply completed without committing its replica');

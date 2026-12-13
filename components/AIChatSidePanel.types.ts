@@ -15,6 +15,7 @@ import type { AIQuickMessage } from '../infrastructure/ai/quickMessages';
 import type { ExecutorContext } from '../infrastructure/ai/cattyAgent/executor';
 import type { Host, Snippet, VaultNote } from '../types';
 import type { RegenerateSessionTitleResult } from '../application/state/useAIState';
+import type { ConvertFilesResult } from '../application/state/useFileUpload';
 
 // -------------------------------------------------------------------
 // Props
@@ -36,7 +37,7 @@ export interface AIChatSidePanelProps {
   showDraftView: (scopeKey: string) => void;
   showSessionView: (scopeKey: string, sessionId: string) => void;
   clearDraftForScope: (scopeKey: string) => void;
-  addDraftFiles: (scopeKey: string, fallbackAgentId: string, inputFiles: File[]) => Promise<void>;
+  addDraftFiles: (scopeKey: string, fallbackAgentId: string, inputFiles: File[]) => Promise<ConvertFilesResult>;
   removeDraftFile: (scopeKey: string, fallbackAgentId: string, fileId: string) => void;
   createSession: (scope: AISessionScope, agentId?: string, workspaceNameSnapshot?: string) => AISession;
   /** Non-destructively branch before the last user turn; returns the branch id + restored composer content. */

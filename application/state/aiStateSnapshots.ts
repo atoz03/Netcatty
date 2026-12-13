@@ -41,6 +41,7 @@ import {
   type BackupMirrorInput,
 } from './aiSessionsBackup';
 import {
+  getQuarantinedAiSessionIds,
   idbDeleteSessionIds,
   idbPutMeta,
   idbPutSessions,
@@ -605,8 +606,15 @@ export function writeSessionsForStorage(
 
     // Per-record diff (synchronous: the baseline must advance even when
     // IndexedDB is unavailable, and callers read the snapshot right after).
-    const changed = persisted.filter(session => prevById.get(session.id) !== session);
-    const removedIds = Array.from(prevById.keys()).filter(id => !persistedIds.has(id));
+    // Never delete or overwrite quarantined records during normal saves; they
+    // stay intact until the user explicitly removes them from Settings.
+    const quarantinedIds = new Set(getQuarantinedAiSessionIds());
+    const changed = persisted.filter(
+      session => !quarantinedIds.has(session.id) && prevById.get(session.id) !== session,
+    );
+    const removedIds = Array.from(prevById.keys()).filter(
+      id => !persistedIds.has(id) && !quarantinedIds.has(id),
+    );
     lastPersistedSessionsById = new Map(persisted.map(session => [session.id, session]));
 
     // Perf (#4121)：同一不可变数组被防抖保存和云同步收集重复写入时，差量为空，

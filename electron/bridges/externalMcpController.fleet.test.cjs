@@ -62,6 +62,8 @@ function createHarness(t, { fleetMode = false, defaultPolicy = false } = {}) {
       return timers.length;
     },
     clearTimeout: () => {},
+    // Frozen, so a remaining idle time is exact however long the test takes.
+    Date: { now: () => 1_700_000_000_000 },
   });
   controller.init({ discoveryFilePath: discoveryPath, mcpServerBridge: bridge });
   t.after(() => {

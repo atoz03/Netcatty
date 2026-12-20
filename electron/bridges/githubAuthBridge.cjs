@@ -8,7 +8,7 @@
 const { resolveFetch, postOAuthForm } = require("./oauthHttpHelper.cjs");
 
 // Public Device Flow client ID (no client secret involved); same fallback as domain/sync.ts.
-const DEFAULT_GITHUB_CLIENT_ID = "Ov23liuLdkw1H393rtT4";
+const DEFAULT_GITHUB_CLIENT_ID = "Ov23liA166BxTuTPgIYt";
 const GITHUB_CLIENT_ID = process.env.VITE_SYNC_GITHUB_CLIENT_ID?.trim() || DEFAULT_GITHUB_CLIENT_ID;
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";

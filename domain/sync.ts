@@ -900,7 +900,7 @@ const readBuildEnv = (key: string): string | undefined => {
  * it, because GitHub answers an empty client ID with a 404. The main process
  * keeps the same fallback in electron/bridges/githubAuthBridge.cjs.
  */
-const DEFAULT_GITHUB_CLIENT_ID = 'Ov23liuLdkw1H393rtT4';
+const DEFAULT_GITHUB_CLIENT_ID = 'Ov23liA166BxTuTPgIYt';
 
 export const SYNC_CONSTANTS = {
   // Encryption

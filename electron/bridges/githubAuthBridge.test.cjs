@@ -95,7 +95,7 @@ test("GitHub Gist raw content rejects URLs outside the raw host", async () => {
   );
 });
 
-const DEFAULT_CLIENT_ID = "Ov23liuLdkw1H393rtT4";
+const DEFAULT_CLIENT_ID = "Ov23liA166BxTuTPgIYt";
 const CLIENT_ID_ENV = "VITE_SYNC_GITHUB_CLIENT_ID";
 
 /** Fresh bridge with a known build env; `sent` collects the client_id of each request. */

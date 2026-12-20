@@ -13,6 +13,7 @@ import {
     ShieldCheck,
 } from 'lucide-react';
 import { useCloudSync } from '../application/state/useCloudSync';
+import { collectAiSessionsForSync, type AiSessionSyncBaseline } from '../application/syncPayload';
 import {
     withRestoreBarrier,
 } from '../application/localVaultBackups';
@@ -54,7 +55,7 @@ import { CloudSyncDashboardTabs } from './cloud-sync/CloudSyncDashboardTabs';
 interface SyncDashboardProps {
     onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
     onBuildLocalPayload: () => SyncPayload;
-    onPrepareMigrationPayload: (payload: SyncPayload) => Promise<() => Promise<void>>;
+    onPrepareMigrationPayload: (payload: SyncPayload, aiSessionBaseline?: AiSessionSyncBaseline) => Promise<() => Promise<void>>;
     onApplyPayload: RemotePayloadApplier;
     onApplyConvergentPayload: ConvergentPayloadApplier;
     onApplyLocalPayload?: RemotePayloadApplier;
@@ -743,6 +744,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
     // Resolve conflict
     const handleResolveConflict = async (resolution: 'USE_LOCAL' | 'USE_REMOTE') => {
         try {
+            const aiSessionBaseline = collectAiSessionsForSync() ?? [];
             const remoteResult = await sync.resolveConflict(resolution);
             if (remoteResult && resolution === 'USE_REMOTE') {
                 // USE_REMOTE applies cloud data over local — same data-loss
@@ -750,7 +752,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
                 // every other window the same way.
                 const portableRemote = stripSyncPayloadEncryptedCredentials(remoteResult.payload);
                 await withRestoreBarrier(async () => {
-                    await Promise.resolve(onApplyPayload(portableRemote));
+                    await Promise.resolve(onApplyPayload(portableRemote, { aiSessionBaseline }));
                 });
                 await sync.commitRemoteInspection(
                     remoteResult.provider,
@@ -878,7 +880,9 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
         // snapshot" op — same shape as a local backup restore, same
         // cross-window race to block.
         await withRestoreBarrier(async () => {
-            await Promise.resolve(onApplyPayload(historyPreview.payload));
+            await Promise.resolve(onApplyPayload(historyPreview.payload, {
+                aiSessionBaseline: collectAiSessionsForSync() ?? [],
+            }));
         });
         toast.success(t('cloudSync.revisionHistory.restored'));
         setShowHistoryModal(false);
@@ -1090,7 +1094,7 @@ const SyncDashboard: React.FC<SyncDashboardProps> = ({
 interface CloudSyncSettingsProps {
     onBuildPayload: () => SyncPayload | Promise<SyncPayload>;
     onBuildLocalPayload: () => SyncPayload;
-    onPrepareMigrationPayload: (payload: SyncPayload) => Promise<() => Promise<void>>;
+    onPrepareMigrationPayload: (payload: SyncPayload, aiSessionBaseline?: AiSessionSyncBaseline) => Promise<() => Promise<void>>;
     onApplyPayload: RemotePayloadApplier;
     onApplyConvergentPayload: ConvergentPayloadApplier;
     onApplyLocalPayload?: RemotePayloadApplier;
@@ -1104,17 +1108,17 @@ export const CloudSyncSettings: React.FC<CloudSyncSettingsProps> = (props) => {
     // so users don't have to manage a separate LOCKED screen.
     if (securityState === 'NO_KEY') {
         return (
-            <div className="space-y-6">
-                <GatekeeperScreen onSetupComplete={() => { }} />
+            <GatekeeperScreen>
                 {/* The master key is not configured yet. Expose the backup
                     history for diagnostic purposes but refuse restores: the
                     vault encryption layer can't re-protect the restored
                     credentials until the user finishes master-key setup (I3). */}
                 <LocalBackupsPanel
+                    inDialog
                     onApplyPayload={props.onApplyPayload}
                     restoreDisabledReason="no-master-key"
                 />
-            </div>
+            </GatekeeperScreen>
         );
     }
 

@@ -219,3 +219,44 @@ test('withLiveLocalPayloadReader only fills in a missing reader for a captured c
   assert.equal(filled?.readLiveLocalPayload, reader);
   assert.equal(filled?.preserveDeletions, true);
 });
+
+function withChats(base: SyncPayload, ids: string[]): SyncPayload {
+  return {
+    ...base,
+    aiSessions: ids.map((id) => ({
+      id, title: id, agentId: 'catty', scope: { type: 'global' as const }, createdAt: NOW, updatedAt: NOW, messages: [],
+    })),
+  };
+}
+
+test('prepareRebasedPayloadApply reports the chats each prepared payload already accounts for', async () => {
+  installLocalStorageStub();
+  const { prepareRebasedPayloadApply } = await import('./syncPayload.ts');
+  const baselines: Array<string[] | undefined> = [];
+  const prepare = async (_payload: SyncPayload, baseline?: Readonly<NonNullable<SyncPayload['aiSessions']>>) => {
+    baselines.push(baseline?.map((entry) => entry.id));
+    return async () => {};
+  };
+  const captured = withChats(payload('base'), ['captured']);
+  const incoming = withChats(payload('remote'), ['captured', 'remote']);
+
+  // Vault untouched: the cycle's own snapshot.
+  let live = captured;
+  const apply = await prepareRebasedPayloadApply(
+    { capturedPayload: captured, readLiveLocalPayload: async () => live },
+    incoming,
+    prepare,
+  );
+  // Vault moved during the protective backup: the read the payload is rebased over.
+  live = withChats(payload('base'), ['captured', 'mid-cycle']);
+  await apply.apply();
+  assert.deepEqual(baselines, [['captured'], ['captured', 'mid-cycle']]);
+
+  // No snapshot to rebase over: only what the caller says, else the applier's default.
+  baselines.length = 0;
+  await prepareRebasedPayloadApply({ aiSessionBaseline: captured.aiSessions }, incoming, prepare);
+  await prepareRebasedPayloadApply(undefined, incoming, prepare);
+  // Chats were not synced when the cycle started: assume nothing was deleted.
+  await prepareRebasedPayloadApply({ capturedPayload: payload('base') }, incoming, prepare);
+  assert.deepEqual(baselines, [['captured'], undefined, []]);
+});

@@ -15,7 +15,7 @@ import {
   type PreparedRebasedPayloadApply,
 } from "../../../application/syncPayload";
 import { applyProtectedSyncPayload } from "../../../application/localVaultBackups";
-import type { SyncableVaultData } from "../../../application/syncPayload";
+import type { AiSessionSyncBaseline, SyncableVaultData } from "../../../application/syncPayload";
 import { useI18n } from "../../../application/i18n/I18nProvider";
 import { getEffectiveKnownHosts } from "../../../infrastructure/syncHelpers";
 import { CloudSyncSettings } from "../../CloudSyncSettings";
@@ -65,12 +65,12 @@ export default function SettingsSyncTab(props: {
   }, [vault, getEffectivePortForwardingRules]);
 
   const onPrepareMigrationPayload = useCallback(
-    (payload: SyncPayload) =>
+    (payload: SyncPayload, aiSessionBaseline?: AiSessionSyncBaseline) =>
       prepareSyncPayloadApply(payload, {
         importVaultData: importDataFromString,
         importPortForwardingRules,
         onSettingsApplied,
-      }, { currentHosts: vault.hosts }),
+      }, { currentHosts: vault.hosts, aiSessionBaseline }),
     [importDataFromString, importPortForwardingRules, onSettingsApplied, vault.hosts],
   );
 
@@ -97,7 +97,7 @@ export default function SettingsSyncTab(props: {
           prepared = await prepareRebasedPayloadApply(
             withFreshLocalReader(context),
             payload,
-            (toApply) => onPrepareMigrationPayload(toApply),
+            onPrepareMigrationPayload,
           );
           return (prepared as PreparedRebasedPayloadApply).apply;
         },
@@ -123,8 +123,8 @@ export default function SettingsSyncTab(props: {
           prepared = await prepareRebasedPayloadApply(
             withFreshLocalReader(context),
             payload,
-            async (toApply) => {
-              const applyPreparedPayload = await onPrepareMigrationPayload(toApply);
+            async (toApply, aiSessionBaseline) => {
+              const applyPreparedPayload = await onPrepareMigrationPayload(toApply, aiSessionBaseline);
               return async () => {
                 await applyPreparedPayload();
                 await commitReplica();

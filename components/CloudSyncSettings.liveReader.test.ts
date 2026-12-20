@@ -35,3 +35,27 @@ test("force push rebases with the dialogs' always-current builder", () => {
   assert.match(dialogs, /readLiveLocalPayload: onBuildPayload,/);
   assert.match(dialogs, /Must read the newest vault on every call/);
 });
+
+test("convergent sync runs hand the runtime's apply context straight to the applier", () => {
+  // Upstream passes its chat baseline as the applier's third argument, and git
+  // merges those wrappers without a conflict. Here that argument is the
+  // runtime's SyncApplyContext, so a wrapper silently turns the rebase off.
+  for (const [name, source] of [["dashboard", dashboard], ["dialogs", dialogs]] as const) {
+    assert.doesNotMatch(source, /onApplyConvergentPayload\(/, `${name} must not wrap the applier`);
+    assert.equal(source.match(/applyConvergentPayload: onApplyConvergentPayload,/g)?.length, 2, name);
+  }
+  assert.match(
+    dashboard,
+    /resolveConvergentConflict\(\s*addressKey,\s*candidateDot,\s*onApplyConvergentPayload,\s*\)/,
+  );
+  assert.match(dashboard, /return localPayload;\s*\},\s*onApplyConvergentPayload,\s*\);/, "downgrade");
+});
+
+test("applies that replace the vault still say which chats existed beforehand", () => {
+  assert.match(dashboard, /onApplyPayload\(portableRemote, \{ aiSessionBaseline \}\)/, "use cloud version");
+  assert.match(
+    dashboard,
+    /onApplyPayload\(historyPreview\.payload, \{\s*aiSessionBaseline: collectAiSessionsForSync\(\) \?\? \[\],/,
+    "restore a cloud revision",
+  );
+});

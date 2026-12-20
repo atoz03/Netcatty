@@ -47,6 +47,7 @@ import {
   shouldPromptCloudVaultRecovery,
   withLiveLocalPayloadReader,
 } from '../syncPayload';
+import { subscribeLocalAiSessionChanges } from './aiSessionIdbStorage';
 import { commitPluginSidecarsAfterSuccessfulSync } from '../pluginSyncSidecarBridge';
 import { readInterruptedVaultApply } from '../localVaultBackups';
 import {
@@ -284,7 +285,9 @@ export const useAutoSync = (config: AutoSyncConfig) => {
 
     window.addEventListener('storage', handleStorage);
     window.addEventListener(LOCAL_STORAGE_ADAPTER_CHANGED_EVENT, handleLocalStorageAdapterChanged);
+    const unsubscribeAiSessions = subscribeLocalAiSessionChanges(() => bumpIfSyncableSetting(STORAGE_KEY_AI_SESSIONS));
     return () => {
+      unsubscribeAiSessions();
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(LOCAL_STORAGE_ADAPTER_CHANGED_EVENT, handleLocalStorageAdapterChanged);
     };

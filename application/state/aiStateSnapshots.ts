@@ -83,6 +83,20 @@ export async function cleanupSdkAgentSessions(sessionIds: string[]): Promise<voi
 }
 
 /**
+ * Reset both renderer-side Catty transcript context (SessionStateStore,
+ * compaction cache, traces, tool outputs) and main-process native SDK threads
+ * when a chat's transcript is replaced or rolled back via backup/sync.
+ */
+export async function resetReplacedAIChatSessions(sessionIds: string[]): Promise<void> {
+  if (sessionIds.length === 0) return;
+  const runtime = peekAgentRuntimeCleanup();
+  for (const sessionId of sessionIds) {
+    runtime?.clearChatTranscriptContext?.(sessionId);
+  }
+  await cleanupSdkAgentSessions(sessionIds);
+}
+
+/**
  * Session ids explicitly deleted by the user (or by an authoritative cloud
  * merge). Their disappearance from the persisted set must not trigger the
  * pre-eviction backup generation — only cap-driven drops should.
@@ -465,6 +479,7 @@ function queueIdbSessionSync(
   removedIds: string[],
   prevById: Map<string, AISession>,
   persisted: AISession[],
+  fromSync: boolean,
 ) {
   if (changed.length === 0 && removedIds.length === 0) return;
   idbWriteQueue = idbWriteQueue
@@ -477,7 +492,7 @@ function queueIdbSessionSync(
       if (removedIds.length > 0) await idbDeleteSessionIds(db, removedIds);
       await idbPutMeta(db, 'schemaVersion', 1);
       await idbPutMeta(db, 'lastWriteAt', Date.now());
-      publishAiSessionsIdbChange();
+      publishAiSessionsIdbChange(!fromSync);
     })
     .catch((error) => {
       // IndexedDB failures must never break the in-memory session state.
@@ -574,7 +589,7 @@ let lastMirroredSessions: readonly AISession[] | null = null;
  */
 export function writeSessionsForStorage(
   sessions: AISession[],
-  options?: { deletedSessionIds?: readonly string[] },
+  options?: { deletedSessionIds?: readonly string[]; fromSync?: boolean },
 ): boolean {
   try {
     // Explicitly deleted ids never count as cap eviction (they also must not
@@ -625,7 +640,7 @@ export function writeSessionsForStorage(
         lastMirroredSessions = persisted;
       }
     }
-    queueIdbSessionSync(changed, removedIds, prevById, persisted);
+    queueIdbSessionSync(changed, removedIds, prevById, persisted, options?.fromSync === true);
     return true;
   } catch (error) {
     console.warn('[AIState] Failed to persist AI sessions:', error);

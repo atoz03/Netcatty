@@ -1,4 +1,5 @@
 import type { AISession } from '../../infrastructure/ai/types';
+import { aiSessionTranscriptsEqual, mergeAiSessionLists } from '../../domain/syncMerge';
 
 /**
  * Renderer-side logic for the AI session durability layer (issue #4015 R2
@@ -25,7 +26,7 @@ export interface AiSessionsBackupBridge {
   aiSessionsBackupWriteAbort?: (payload: { id: string }) => Promise<{ ok: boolean }>;
   aiSessionsBackupReadLatest?: () => Promise<{ ok: boolean; json?: string }>;
   aiSessionsBackupExport?: (payload: { json: string }) => Promise<{ success: boolean; filePath?: string }>;
-  aiSessionsBackupImport?: () => Promise<{ success: boolean; json?: string }>;
+  aiSessionsBackupImport?: () => Promise<{ success: boolean; json?: string; canceled?: boolean }>;
 }
 
 /**
@@ -129,6 +130,69 @@ export function mergeImportedSessions(current: AISession[], imported: AISession[
   return Array.from(byId.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
+export type AiSessionsImportMode = 'merge' | 'replace';
+export type AiSessionsImportResult = Record<'added' | 'merged' | 'replaced' | 'skipped', number>;
+
+/** Explicit file imports keep local turns and bindings unless replacement was selected. */
+export function planAiSessionsImport(
+  current: AISession[],
+  imported: AISession[],
+  mode: AiSessionsImportMode,
+  shouldSkip: (id: string) => boolean,
+) {
+  const byId = new Map(current.map(session => [session.id, session]));
+  const changes = new Map<string, Exclude<keyof AiSessionsImportResult, 'skipped'>>();
+  const resetNativeSessions: string[] = [];
+  const uniqueImported = mergeImportedSessions([], imported);
+  for (const entry of uniqueImported) {
+    if (shouldSkip(entry.id)) continue;
+    const previous = byId.get(entry.id);
+    if (!previous) {
+      const addedEntry = mode === 'replace'
+        ? {
+            ...entry,
+            historyReset: {
+              at: Math.max(Date.now(), (entry.historyReset?.at ?? 0) + 1),
+              id: crypto.randomUUID(),
+            },
+          }
+        : entry;
+      byId.set(entry.id, addedEntry);
+      changes.set(entry.id, 'added');
+      continue;
+    }
+    if (mode === 'merge' && entry.agentId !== previous.agentId) continue;
+    const reset = mode === 'replace'
+      ? { at: Math.max(Date.now(), (previous.historyReset?.at ?? 0) + 1, (entry.historyReset?.at ?? 0) + 1), id: crypto.randomUUID() }
+      : previous.historyReset;
+    const candidate = mode === 'replace'
+      ? {
+          ...entry,
+          // Keep the backup's exact message membership while hydrating any
+          // metadata-only attachments from matching local messages.
+          messages: mergeAiSessionLists([previous], [{ ...entry, historyReset: reset }])[0].messages,
+        }
+      : {
+          ...mergeAiSessionLists([previous], [{ ...entry, historyReset: previous.historyReset }])[0],
+          scope: previous.scope,
+          scopeDangling: previous.scopeDangling,
+          scopeOrigin: previous.scopeOrigin,
+          workspaceNameSnapshot: previous.workspaceNameSnapshot,
+        };
+    const transcriptChanged = previous.agentId !== candidate.agentId || !aiSessionTranscriptsEqual(previous, candidate);
+    const next = {
+      ...candidate,
+      historyReset: reset,
+      externalSessionId: transcriptChanged ? undefined : previous.externalSessionId,
+    };
+    if (JSON.stringify(previous) === JSON.stringify(next)) continue;
+    byId.set(entry.id, next);
+    changes.set(entry.id, mode === 'replace' ? 'replaced' : 'merged');
+    if (transcriptChanged) resetNativeSessions.push(entry.id);
+  }
+  return { sessions: [...byId.values()], changes, resetNativeSessions, importCount: uniqueImported.length };
+}
+
 /**
  * A mirror payload, or a lazy producer for it that runs only when the debounce
  * timer or `flushNow()` actually writes (#4376).
@@ -202,14 +266,15 @@ function nextBackupGenerationId(): string {
  * 只有一块加一个会话的字符串，单条 IPC 也远低于主进程 64 MB 上限，因此超过
  * 64 MB 的主机归档仍能得到备份。所有 IPC 同步依次发出、不等待结果，主进程按
  * 到达顺序串行处理，beforeunload 时调用也能完整送达。旧桥（只有 `write`）退回
- * 整库一次写入。返回 false 表示没有可用的写入接口。
+ * 整库一次写入。返回最后一步 IPC 的结果（前面任何一块失败都会让它报告失败）；
+ * null 表示没有可用的写入接口。
  */
-export function writeSessionsBackupGeneration(
+function sendSessionsBackupGeneration(
   bridge: AiSessionsBackupBridge | undefined,
   sessions: readonly AISession[],
-  chunkChars: number = AI_SESSIONS_BACKUP_CHUNK_CHARS,
-): boolean {
-  if (!bridge) return false;
+  chunkChars: number,
+): Promise<{ ok: boolean }> | null {
+  if (!bridge) return null;
   const swallow = (promise: Promise<unknown> | undefined) => { void promise?.catch(() => {}); };
   if (
     bridge.aiSessionsBackupWriteBegin
@@ -234,10 +299,28 @@ export function writeSessionsBackupGeneration(
       swallow(bridge.aiSessionsBackupWriteAbort?.({ id }));
       throw error;
     }
-    swallow(bridge.aiSessionsBackupWriteCommit({ id }));
-    return true;
+    return bridge.aiSessionsBackupWriteCommit({ id });
   }
-  if (!bridge.aiSessionsBackupWrite) return false;
-  swallow(bridge.aiSessionsBackupWrite({ json: JSON.stringify(sessions) }));
-  return true;
+  if (!bridge.aiSessionsBackupWrite) return null;
+  return bridge.aiSessionsBackupWrite({ json: JSON.stringify(sessions) });
+}
+
+/** 发出一代备份而不等待结果。返回 false 表示没有可用的写入接口。 */
+export function writeSessionsBackupGeneration(
+  bridge: AiSessionsBackupBridge | undefined,
+  sessions: readonly AISession[],
+  chunkChars: number = AI_SESSIONS_BACKUP_CHUNK_CHARS,
+): boolean {
+  const result = sendSessionsBackupGeneration(bridge, sessions, chunkChars);
+  void result?.catch(() => {});
+  return result !== null;
+}
+
+/** 写出一代备份并等主进程确认已落盘。即将覆盖这些会话的调用方必须先得到 true。 */
+export async function saveSessionsBackupGeneration(
+  bridge: AiSessionsBackupBridge | undefined,
+  sessions: readonly AISession[],
+  chunkChars: number = AI_SESSIONS_BACKUP_CHUNK_CHARS,
+): Promise<boolean> {
+  return (await sendSessionsBackupGeneration(bridge, sessions, chunkChars))?.ok === true;
 }

@@ -305,8 +305,8 @@ export interface SyncPayload {
    * AI chat sessions (optional).
    *
    * Opt-in: only present when the user enabled `cloudSync.aiSessions`.
-   * Messages are merged append-only (never dropped), and attachment payloads
-   * are stripped — only their metadata travels.
+   * Messages merge within the same transcript generation. An explicit backup
+   * replacement starts a new generation. Only attachment metadata travels.
    */
   aiSessions?: import('../infrastructure/ai/types').AISession[];
   browserBookmarks?: import('./browserBookmark').BrowserBookmark[];
@@ -731,6 +731,13 @@ export interface SyncApplyContext {
   readLiveLocalPayload?: ReadLiveLocalPayload;
   /** Keep one-sided deletions, matching `smartMergePreserve` cycles. */
   preserveDeletions?: boolean;
+  /**
+   * Chats this device held when the operation started. Only needed by applies
+   * that replace the vault and so have no `capturedPayload` to rebase over;
+   * otherwise the baseline comes from the payloads above. A chat missing from
+   * the incoming payload is dropped only if it is listed here unchanged.
+   */
+  aiSessionBaseline?: Readonly<NonNullable<SyncPayload['aiSessions']>>;
 }
 
 /**

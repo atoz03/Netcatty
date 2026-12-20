@@ -527,12 +527,12 @@ export function AppSideEffects() {
       await applyProtectedSyncPayload({
         buildPreApplyPayload: () => buildCurrentSyncPayload(),
         prepareApply: async () => {
-          prepared = await prepareRebasedPayloadApply(context, payload, (toApply) =>
+          prepared = await prepareRebasedPayloadApply(context, payload, (toApply, aiSessionBaseline) =>
             prepareSyncPayloadApply(toApply, {
               importVaultData: importDataFromString,
               importPortForwardingRules,
               onSettingsApplied: settings.rehydrateAllFromStorage,
-            }, { currentHosts: hosts }));
+            }, { currentHosts: hosts, aiSessionBaseline }));
           return prepared.apply;
         },
         translateProtectiveBackupFailure: (message) =>
@@ -561,7 +561,7 @@ export function AppSideEffects() {
       await applyProtectedSyncPayload({
         buildPreApplyPayload: () => buildCurrentSyncPayload(),
         prepareApply: async () => {
-          prepared = await prepareRebasedPayloadApply(context, payload, async (toApply) => {
+          prepared = await prepareRebasedPayloadApply(context, payload, async (toApply, aiSessionBaseline) => {
             const applyPreparedPayload = await prepareSyncPayloadApply(
               stripSyncPayloadEncryptedCredentials(toApply),
               {
@@ -569,7 +569,7 @@ export function AppSideEffects() {
                 importPortForwardingRules,
                 onSettingsApplied: settings.rehydrateAllFromStorage,
               },
-              { currentHosts: hosts },
+              { currentHosts: hosts, aiSessionBaseline },
             );
             return async () => {
               await applyPreparedPayload();
@@ -1546,7 +1546,7 @@ export function AppSideEffects() {
   temporaryConnectionSettingsRef.current = terminalSettings;
 
   // Wrapper to connect to host with logging
-  const handleConnectToHost = useCallback((host: Host, alreadyEffective = false, hidden = false, workspaceId?: string) => {
+  const handleConnectToHost = useCallback((host: Host, alreadyEffective = false, hidden = false, workspaceId?: string, externalMcp = false) => {
     const liveTerminalSettings = temporaryConnectionSettingsRef.current;
     const connectionHost = prepareConnectionHost(
       host,
@@ -1565,8 +1565,8 @@ export function AppSideEffects() {
     return handleConnectToHostImpl(() => ({
       addConnectionLog,
       connectToHost: workspaceId
-        ? (candidate: Host) => appendHostToWorkspaceConfirmed(workspaceId, candidate)
-        : connectToHost,
+        ? (candidate: Host) => appendHostToWorkspaceConfirmed(workspaceId, candidate, undefined, externalMcp)
+        : (candidate: Host, options?: { hidden?: boolean }) => connectToHost(candidate, { ...options, externalMcp }),
       discoveredShells,
       host: connectionHost,
       identities,
@@ -1641,16 +1641,17 @@ export function AppSideEffects() {
     // External MCP Fleet Mode is full-auto: host_open stays silent and never steals focus.
     const externalFleetMode = isExternalMcpCall && readExternalMcpFleetMode();
     const hidden = isExternalMcpCall && (externalFleetMode || readExternalMcpSilentSessions());
-    const sessionId = handleConnectToHost(host, true, hidden, target.workspaceId);
+    const workspaceId = hidden ? undefined : target.workspaceId;
+    const sessionId = handleConnectToHost(host, true, hidden, workspaceId, isExternalMcpCall);
     if (!sessionId) {
       return { ok: false as const, error: `Failed to open host "${host.id}".` };
     }
     // Surface the main window for external MCP / CLI open requests, unless the
     // user disabled this in Settings → AI → External MCP.
-    if (!externalFleetMode && readExternalMcpFocusOnHostOpen()) {
+    if (!hidden && readExternalMcpFocusOnHostOpen()) {
       void netcattyBridge.get()?.openMainWindow?.();
     }
-    return { ok: true as const, sessionId, host, workspaceId: target.workspaceId };
+    return { ok: true as const, sessionId, host, workspaceId };
   }, [handleConnectToHost, workspaces]);
 
   const findExistingSessionForHostForVaultAgent = useHostOpenSessionReuse({

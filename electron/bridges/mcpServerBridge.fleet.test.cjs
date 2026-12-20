@@ -78,7 +78,8 @@ async function setupBridge(t) {
     { sessionId: "ssh-a", hostId: "host-a", savedHostId: "host-a", label: "A", hostname: "a.local", protocol: "ssh", connected: true },
     { sessionId: "ssh-b", hostId: "host-b", savedHostId: "host-b", label: "B", hostname: "b.local", protocol: "ssh", connected: true },
   ];
-  bridge.updateSessionMetadata(sessions, EXTERNAL);
+  // External MCP only ever sees terminals opened for it.
+  bridge.updateSessionMetadata(sessions.map((session) => ({ ...session, externalMcpOwned: true })), EXTERNAL);
   bridge.updateSessionMetadata(sessions, IN_APP_CHAT);
   const cattyToken = bridge.buildMcpServerConfig(port, [], IN_APP_CHAT).env
     .find((entry) => entry.name === "NETCATTY_MCP_TOKEN").value;

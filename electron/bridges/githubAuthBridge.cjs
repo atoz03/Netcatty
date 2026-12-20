@@ -7,11 +7,18 @@
 
 const { resolveFetch, postOAuthForm } = require("./oauthHttpHelper.cjs");
 
-const GITHUB_CLIENT_ID = process.env.VITE_SYNC_GITHUB_CLIENT_ID || "";
+// Public Device Flow client ID (no client secret involved); same fallback as domain/sync.ts.
+const DEFAULT_GITHUB_CLIENT_ID = "Ov23liuLdkw1H393rtT4";
+const GITHUB_CLIENT_ID = process.env.VITE_SYNC_GITHUB_CLIENT_ID?.trim() || DEFAULT_GITHUB_CLIENT_ID;
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_GIST_RAW_ORIGIN = "https://gist.githubusercontent.com";
 const pendingPollControllers = new Map();
+
+/** GitHub answers a blank client ID with a 404, so blank values use the fallback. */
+function resolveClientId(payload) {
+  return String(payload?.clientId ?? "").trim() || GITHUB_CLIENT_ID;
+}
 
 function normalizeGistRawUrl(rawUrl) {
   let url;
@@ -34,7 +41,7 @@ function registerHandlers(ipcMain, electronModule) {
   const fetchImpl = resolveFetch(electronModule);
 
   ipcMain.handle("netcatty:github:deviceFlow:start", async (_event, payload) => {
-    const clientId = payload?.clientId || GITHUB_CLIENT_ID;
+    const clientId = resolveClientId(payload);
     const scope = payload?.scope || "gist read:user";
 
     const data = await postOAuthForm(
@@ -57,7 +64,7 @@ function registerHandlers(ipcMain, electronModule) {
   });
 
   ipcMain.handle("netcatty:github:deviceFlow:poll", async (_event, payload) => {
-    const clientId = payload?.clientId || GITHUB_CLIENT_ID;
+    const clientId = resolveClientId(payload);
     const deviceCode = payload?.deviceCode;
     const pollId = payload?.pollId;
     if (!deviceCode) throw new Error("Missing deviceCode");

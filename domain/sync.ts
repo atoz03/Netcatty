@@ -894,6 +894,14 @@ const readBuildEnv = (key: string): string | undefined => {
   return value && value.trim().length ? value : undefined;
 };
 
+/**
+ * Netcatty's public OAuth client ID for GitHub Device Flow, which uses no client
+ * secret (RFC 8628). Builds made without VITE_SYNC_GITHUB_CLIENT_ID fall back to
+ * it, because GitHub answers an empty client ID with a 404. The main process
+ * keeps the same fallback in electron/bridges/githubAuthBridge.cjs.
+ */
+const DEFAULT_GITHUB_CLIENT_ID = 'Ov23liuLdkw1H393rtT4';
+
 export const SYNC_CONSTANTS = {
   // Encryption
   AES_KEY_LENGTH: 256,
@@ -915,7 +923,7 @@ export const SYNC_CONSTANTS = {
   MAX_SYNC_INTERVAL: 60,         // minutes
   
   // OAuth
-  GITHUB_CLIENT_ID: readBuildEnv('VITE_SYNC_GITHUB_CLIENT_ID') || '', // Public client ID for Device Flow
+  GITHUB_CLIENT_ID: readBuildEnv('VITE_SYNC_GITHUB_CLIENT_ID') || DEFAULT_GITHUB_CLIENT_ID,
   GOOGLE_CLIENT_ID: readBuildEnv('VITE_SYNC_GOOGLE_CLIENT_ID') || '',
   GOOGLE_CLIENT_SECRET: readBuildEnv('VITE_SYNC_GOOGLE_CLIENT_SECRET') || '',
   ONEDRIVE_CLIENT_ID: readBuildEnv('VITE_SYNC_ONEDRIVE_CLIENT_ID') || '',

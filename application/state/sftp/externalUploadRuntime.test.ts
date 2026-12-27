@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { UploadController, uploadEntriesDirect } from "../../../lib/uploadService";
+import { uploadLocalFoldersProgressively } from "../../../lib/progressiveFolderUpload";
+import { UploadController, uploadEntriesDirect, type UploadConfig } from "../../../lib/uploadService";
 import {
   cancelExternalUploadRuntime,
   getExternalUploadController,
   registerExternalUploadController,
+  registerExternalUploadTask,
   resetExternalUploadRuntimeForTests,
   unregisterExternalUploadController,
 } from "./externalUploadRuntime";
@@ -96,5 +98,110 @@ for (const selectedFile of ["a.bin", "c.bin"]) {
         ? { fileName, success: false, cancelled: true }
         : { fileName, success: true }
     )));
+  });
+}
+
+for (const progressive of [false, true]) {
+  test(`cancelling a folder child preserves queued siblings (progressive=${progressive})`, async (t) => {
+    t.after(resetExternalUploadRuntimeForTests);
+    const controller = new UploadController();
+    const entries = ["a", "b", "c"].map(name => ({
+      file: null, relativePath: `docs/${name}`, localPath: `/local/docs/${name}`,
+      isDirectory: false, type: "file" as const, size: 1, lastModified: 1,
+    }));
+    const stopped: string[] = [];
+    const completed: string[] = [];
+    const ids = new Map<string, string>();
+    const config = {
+      targetPath: "/remote", sftpId: "fixture", isLocal: false, fileTransferConcurrency: 1,
+      joinPath: (base, name) => `${base}/${name}`,
+      callbacks: {
+        onTaskCreated(task) {
+          registerExternalUploadTask(task, controller);
+          ids.set(task.fileName, task.id);
+        },
+        onTaskCompleted: id => completed.push(id),
+      },
+      bridge: {
+        mkdirSftp: async () => {},
+        cancelTransfer: async id => { stopped.push(id); },
+        startStreamTransfer: async ({ transferId, sourcePath }) => {
+          if (sourcePath.endsWith("/a")) await cancelExternalUploadRuntime(transferId);
+          return { transferId, cancelled: stopped.includes(transferId) };
+        },
+      },
+    } satisfies UploadConfig;
+    const results = progressive
+      ? await uploadLocalFoldersProgressively([{ name: "docs", localPath: "/local/docs" }], {
+          ...config,
+          listLocalTree: async (_, options) => { options?.onEntries?.(entries); return []; },
+        }, controller)
+      : await uploadEntriesDirect(entries, config, controller);
+    assert.equal(controller.isCancelled(), false);
+    assert.deepEqual(stopped, [ids.get("docs/a")]);
+    assert.deepEqual(results.filter(row => row.cancelled).map(row => row.fileName), ["docs/a"]);
+    assert.deepEqual(results.filter(row => row.success).map(row => row.fileName), ["docs/b", "docs/c"]);
+    assert.ok(completed.includes(ids.get("docs")!));
+  });
+}
+
+for (const progressive of [false, true]) {
+  test(`cancelling one folder preserves other roots in the drop (progressive=${progressive})`, async (t) => {
+    t.after(resetExternalUploadRuntimeForTests);
+    const controller = new UploadController();
+    const entries = ["docs/a", "docs/b", "images/c"].map(relativePath => ({
+      file: null, relativePath, localPath: `/local/${relativePath}`,
+      isDirectory: false, type: "file" as const, size: 1, lastModified: 1,
+    }));
+    const started: string[] = [];
+    const stopped: string[] = [];
+    const completed: string[] = [];
+    const cancelled: string[] = [];
+    const ids = new Map<string, string>();
+    const config = {
+      targetPath: "/remote", sftpId: "fixture", isLocal: false, fileTransferConcurrency: 1,
+      joinPath: (base, name) => `${base}/${name}`,
+      callbacks: {
+        onTaskCreated(task) {
+          registerExternalUploadTask(task, controller);
+          ids.set(task.fileName, task.id);
+        },
+        onTaskCompleted: id => completed.push(id),
+        onTaskCancelled: id => cancelled.push(id),
+      },
+      bridge: {
+        mkdirSftp: async () => {},
+        cancelTransfer: async id => { stopped.push(id); },
+        startStreamTransfer: async ({ transferId, sourcePath }) => {
+          started.push(sourcePath);
+          if (sourcePath.endsWith("/a")) await cancelExternalUploadRuntime(ids.get("docs")!);
+          return { transferId, cancelled: stopped.includes(transferId) };
+        },
+      },
+    } satisfies UploadConfig;
+    if (progressive) {
+      await uploadLocalFoldersProgressively(["docs", "images"].map(name => ({ name, localPath: `/local/${name}` })), {
+        ...config,
+        listLocalTree: async (root, options) => {
+          options.onEntries?.(entries.filter(entry => entry.localPath.startsWith(root + "/")));
+          if (root.endsWith("/docs")) {
+            // Keep discovery open until the first stream has cancelled this folder.
+            await new Promise(setImmediate);
+            assert.ok(options.abortSignal?.aborted);
+            throw new Error("Drop scan cancelled");
+          }
+          assert.equal(options.abortSignal?.aborted, false);
+          return [];
+        },
+      }, controller);
+    } else {
+      await uploadEntriesDirect(entries, config, controller);
+    }
+    assert.deepEqual(started, ["/local/docs/a", "/local/images/c"]);
+    assert.deepEqual(stopped, [ids.get("docs/a")]);
+    assert.equal(controller.isCancelled(), false);
+    assert.ok(cancelled.includes(ids.get("docs")!));
+    assert.ok(!completed.includes(ids.get("docs")!));
+    assert.ok(completed.includes(ids.get("images")!));
   });
 }

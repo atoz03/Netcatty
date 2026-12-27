@@ -100,6 +100,7 @@ import {
   cancelExternalUploadRuntime,
   getExternalUploadController,
   registerExternalUploadController,
+  registerExternalUploadTask,
   unregisterExternalUploadController,
 } from "./externalUploadRuntime";
 import {
@@ -232,10 +233,7 @@ export const useSftpExternalOperations = (
       callbacks.onScanningProgress?.(taskId, progress);
     },
     onTaskCreated: (task) => {
-      registerUploadController(task.id, controller, !task.isDirectory && !task.parentTaskId ? "file" : "batch");
-      if (task.parentTaskId) {
-        registerUploadController(task.parentTaskId, controller);
-      }
+      registerExternalUploadTask(task, controller);
       callbacks.onTaskCreated?.(task);
     },
   }), [registerUploadController]);
@@ -1108,10 +1106,7 @@ export const useSftpExternalOperations = (
                 waitWhilePaused: (parentTaskId) => waitWhileTransferOrRootPaused(parentTaskId),
                 isPaused: (parentTaskId) => isTransferPauseLatched(parentTaskId),
                 resolveConflict: createUploadConflictResolver(controller),
-                listLocalTree: (localPath, treeOptions) => listLocalTreeWithAbort(bridge, localPath, {
-                  ...treeOptions,
-                  abortSignal: scanAbort.signal,
-                }),
+                listLocalTree: (localPath, treeOptions) => listLocalTreeWithAbort(bridge, localPath, treeOptions),
               },
               controller,
             );

@@ -9,8 +9,10 @@
 const { execFile, execFileSync } = require("node:child_process");
 const { existsSync, readFileSync, statSync } = require("node:fs");
 const path = require("node:path");
+const { inspectLocalForegroundShell } = require("./localForegroundShell.cjs");
 const {
   extractTerminalPromptHostname,
+  isSensitiveTerminalChallenge,
 } = require("../../../domain/terminalPromptSecurity.shared.cjs");
 
 // ── ANSI / URL regexes ──
@@ -411,14 +413,59 @@ function computeOsc133ReadyState(tail) {
   return ready;
 }
 
+function getLocalForegroundShell(session) {
+  if (session?.type !== "local" && session?.protocol !== "local") return null;
+  try {
+    return session._inspectForegroundShell
+      ? session._inspectForegroundShell()
+      : inspectLocalForegroundShell(session.proc?.pid ?? session.pty?.pid);
+  } catch {
+    return null;
+  }
+}
+
+function reconcileOsc133ShellEpoch(session) {
+  if (session?._osc133OwnerTpgid == null) return;
+  const current = getLocalForegroundShell(session);
+  if (!current?.isInteractiveShell || current.tpgid === session._osc133OwnerTpgid) return;
+  // A different foreground shell must earn readiness through the ordinary
+  // prompt checks; OSC state from its parent/subshell no longer applies.
+  session.osc133Ready = null;
+  session._osc133PromptStart = -1;
+  session._osc133PromptEnd = -1;
+  session._osc133PromptLine = null;
+  session._osc133PromptColumn = 0;
+  session._osc133PromptRedrawPending = false;
+  session._osc133PromptContinued = false;
+  session._osc133OwnerTpgid = null;
+  bumpSessionReadinessGeneration(session);
+}
+
+// ZLE may paint RPROMPT after OSC 133 B. Only accept a complete paint
+// starting at the empty input boundary and returning to the same cell.
+// Keep edits, partial paints, and subsequent input visible to the gate.
+function isZleRightPromptPaint(afterBoundary) {
+  if (!afterBoundary.endsWith("\x1b[?2004h") && !afterBoundary.endsWith("\x1b[?25h")) return false;
+  const unstyled = afterBoundary.replace(/\u001B\[[0-9;:]*m/g, "");
+  const move = /^\u001B\[K\u001B\[([1-9]\d{0,3})C([^\x00-\x1f\x7f-\x9f]{1,256})\u001B\[([1-9]\d{0,3})D(?:\u001B\[\?1h\u001B=)?\u001B\[\?(?:2004|25)h$/u.exec(unstyled);
+  if (!move) return false;
+  const [, advance, right, retreat] = move;
+  const { terminalCursorState } = require("../terminalLogSanitizer.cjs");
+  return !isSensitiveTerminalChallenge(right)
+    && Number(retreat) === Number(advance) + terminalCursorState(right).column;
+}
+
 function promptTrackingView(session) {
   const tail = session?._promptTrackTail;
   if (typeof tail !== "string" || !tail) return { tail: "", alternateScreenActive: false };
   if (session.osc133Ready === true) {
     const start = session._osc133PromptStart;
+    const end = session._osc133PromptEnd;
+    // Never revive text from before A, or an evicted B-boundary prompt.
+    if (!Number.isInteger(start) || start < 0) return { tail: "", alternateScreenActive: false };
+    const rightPaint = end > start && isZleRightPromptPaint(tail.slice(end));
     return {
-      // Never revive text from before A, or a prompt whose start was evicted.
-      tail: typeof start === "number" && start >= 0 ? tail.slice(start) : "",
+      tail: tail.slice(start, rightPaint ? end : undefined),
       alternateScreenActive: session._osc133PromptAltScreenAtStart === true,
     };
   }
@@ -465,6 +512,13 @@ function trackSessionIdlePrompt(session, chunk) {
     // Replaying old markers would erase pending-input state on every chunk.
     // A marker split across chunks is consumed when its terminator arrives.
     if (end <= previousTail.length) continue;
+    if (isOsc133PrimaryPrompt(marker) || marker[1] === "B"
+      || ((marker[1] === "C" || marker[1] === "D") && session._osc133OwnerTpgid == null)) {
+      // C may be read after the shell has already handed the PTY to a child.
+      // Preserve the A/B owner instead of assigning that child's process group.
+      const foreground = getLocalForegroundShell(session);
+      if (foreground) session._osc133OwnerTpgid = foreground.tpgid;
+    }
     if (isOsc133PrimaryPrompt(marker)) {
       const { alternateScreenActiveAfter } = require("../terminalLogSanitizer.cjs");
       const beforeMarker = combined.slice(0, marker.index);
@@ -518,8 +572,18 @@ function trackSessionIdlePrompt(session, chunk) {
       combined.slice(0, overflow),
       session._promptTrackAltScreenAtTailStart === true,
     );
+    const aOnlyEvicted = session.osc133Ready === true
+      && session._osc133PromptStart >= 0 && session._osc133PromptStart < overflow
+      && session._osc133PromptLine == null
+      && !session._osc133PromptRedrawPending && !session._osc133PromptContinued;
     for (const key of ["_osc133PromptStart", "_osc133PromptEnd"]) {
       if (typeof session[key] === "number") session[key] = Math.max(-1, session[key] - overflow);
+    }
+    if (aOnlyEvicted) {
+      // Every retained byte is post-A. Keep whitelist validation available,
+      // with the alternate-screen mode at the new tail start, not at old A.
+      session._osc133PromptStart = 0;
+      session._osc133PromptAltScreenAtStart = session._promptTrackAltScreenAtTailStart === true;
     }
   }
   const nextTail = overflow > 0 ? combined.slice(overflow) : combined;
@@ -550,7 +614,8 @@ function trackSessionIdlePrompt(session, chunk) {
 // as expired and downstream wrapper selection / suffix matching falls
 // back to `shellKind` alone.
 function getFreshIdlePrompt(session) {
-  if (!session) return "";
+  reconcileOsc133ShellEpoch(session);
+  if (!session || session.busy || session.waitingForInput) return "";
 
   // C/D gate text-shaped output. A never bypasses cache freshness or input
   // checks: an earlier prompt remains marked A while a user edits a command.
@@ -568,7 +633,11 @@ function getFreshIdlePrompt(session) {
   const normalizedCached = stripAnsi(cached).replace(/\r/g, "\n");
   if (!normalizedCached) return "";
 
-  return normalizedTail.endsWith(normalizedCached) ? cached : "";
+  if (!normalizedTail.endsWith(normalizedCached)) return "";
+  // A retained post-A tail can still be in an alternate screen. A raw suffix
+  // match must not bypass the visible-prompt guard in that case.
+  const { alternateScreenActiveAfter } = require("../terminalLogSanitizer.cjs");
+  return alternateScreenActiveAfter(tail, view.alternateScreenActive) ? "" : cached;
 }
 
 // A one-line Powerlevel10k prompt with user@host and a directory on the left.
@@ -601,6 +670,8 @@ function getZlePowerlineIdlePrompt(tail, view) {
 // screen is still an idle default prompt (#3927). Collapse those cursor and
 // erase operations, then accept only the line the cursor is actually on.
 function getVisibleIdlePrompt(session) {
+  reconcileOsc133ShellEpoch(session);
+  if (!session || session.busy || session.waitingForInput) return "";
   const view = promptTrackingView(session);
   const tail = view.tail;
   if (typeof tail !== "string" || !tail) return "";
@@ -620,7 +691,6 @@ function getVisibleIdlePrompt(session) {
     return /\s$/.test(cursorLine) ? `${rightTrimmed} ` : rightTrimmed;
   }
   if (rightTrimmed === "❯") {
-    if (session.busy || session.waitingForInput) return "";
     const screen = renderCursorBoundScreenText(visibleTail, view);
     return screen?.trimmedAboveText.match(STARSHIP_SSH_PROMPT_PATTERN)?.[1] || "";
   }
@@ -635,7 +705,6 @@ function getVisibleIdlePrompt(session) {
     && !isDefaultPosixPromptLine(rightTrimmed)
     && !isDefaultCmdPromptLine(rightTrimmed)
   ) {
-    if (session.busy || session.waitingForInput) return "";
     return getZlePowerlineIdlePrompt(visibleTail, view);
   }
   // Keep one trailing space when the visible prompt has one. Erase-to-end
@@ -1585,6 +1654,7 @@ module.exports = {
   getFreshIdlePrompt,
   getVisibleIdlePrompt,
   computeOsc133ReadyState,
+  reconcileOsc133ShellEpoch,
   isDefaultPowerShellPromptLine,
   isDefaultCmdPromptLine,
   isDefaultPosixPromptLine,

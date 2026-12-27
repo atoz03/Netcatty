@@ -590,8 +590,27 @@ function createSessionOpsApi(ctx) {
     # channel — there the PTY shell ends up as a cousin (same grandparent sshd,
     # different parent) of this exec session, so the sibling search misses it
     # entirely (#1123).
+    # BusyBox ps may support neither -e nor -o. Reproduce just the columns
+    # used below from Linux stat; strip through the LAST ')' before splitting
+    # fields because comm may contain spaces and parentheses. tty_nr is the
+    # controlling tty even when fd/0 is redirected; pgrp == tpgid means '+'.
+    process_table() {
+      _pt=$(ps -e -o pid= -o ppid= -o "$1=" -o comm= 2>/dev/null) && {
+        printf '%s\\n' "$_pt"; return
+      }
+      cat /proc/[0-9]*/stat 2>/dev/null | awk -v col="$1" '
+        {
+          pid=$1; comm=$0
+          sub(/^[^(]*\\(/, "", comm); sub(/\\) [^)]*$/, "", comm)
+          sub(/^.*\\) /, "")
+          tty=($5 == 0 ? "?" : $5)
+          state=$1; if ($5 != 0 && $3 == $6) state=state "+"
+          print pid, $2, (col == "tty" ? tty : state), comm
+        }
+      '
+    }
     find_login_shell() {
-      _shell=$(ps -e -o pid= -o ppid= -o tty= -o comm= 2>/dev/null | awk -v pp="$1" -v self="$SELF" '
+      _shell=$(process_table tty | awk -v pp="$1" -v self="$SELF" '
         function isshell(c) { sub(/^.*\\//, "", c); sub(/^-/, "", c); return c ~ /^(ba|z|fi|k|da|a|c|tc)?sh$/ }
         $1 != self && $2 == pp && isshell($4) {
           if ($3 !~ /^\\?+$/) { print $1; found=1; exit }
@@ -624,6 +643,7 @@ function createSessionOpsApi(ctx) {
           *) continue ;;
         esac
         _tty=$(ps -p "$_pid" -o tty= 2>/dev/null | tr -d '[:space:]')
+        [ -n "$_tty" ] || _tty=$(awk '{ sub(/^.*\\) /, ""); print ($5 == 0 ? "?" : $5) }' "$_d/stat" 2>/dev/null)
         if [ "$_tty" != "?" ] && [ -n "$_tty" ]; then
           echo "$_pid"
           return
@@ -641,7 +661,7 @@ function createSessionOpsApi(ctx) {
     # nothing when no foreground shell is found; the caller decides whether
     # ALLOW_LOGIN_FALLBACK permits falling back to the login shell.
     find_active_shell() {
-      ps -e -o pid= -o ppid= -o stat= -o comm= 2>/dev/null | awk -v start="$1" '
+      process_table stat | awk -v start="$1" '
         { pp[$1]=$2; st[$1]=$3; cm[$1]=$4; ord[NR]=$1 }
         function isshell(c) { sub(/^.*\\//, "", c); sub(/^-/, "", c); return c ~ /^(ba|z|fi|k|da|a|c|tc)?sh$/ }
         function depth(p,   d) { d=0; while (p != "" && d < 64) { if (p == start) return d; p=pp[p]; d++ } return -1 }
@@ -1219,7 +1239,7 @@ function createSessionOpsApi(ctx) {
         `procs=$(ps -A -o pid= -o %mem= -o comm= 2>/dev/null | sort -k2 -rn | head -10 | awk '{gsub(/;/,"_",$3);printf "%s;%.1f;%s,",$1,$2,$3}' | sed 's/,$//')`,
         // Disk: -P keeps a stable six-column POSIX layout on macOS.
         `mounts=$(mount 2>/dev/null || true)`,
-        `disks=$({ printf "%s\n" "$mounts"; printf "__NETCATTY_DF__\n"; df -kP 2>/dev/null; } | awk '$0=="__NETCATTY_DF__"{in_df=1;next} !in_df{if(index($1,"/dev/disk")==1&&(index($0,"(apfs,")||index($0,"(apfs)"))){key=$1;sub(/s[0-9].*$/,"",key);capacity[$1]="apfs:" key}next} $1=="Filesystem"{next} index($1,"/dev/")==1{m=$6;if(m=="/"||index(m,"/Volumes/")==1){t=$2/1048576;key=(($1 in capacity)?capacity[$1]:$1);if(key~/^apfs:/){u=($2-$4)/1048576;p=(t>0?int(u*100/t+0.5):0)}else{u=$3/1048576;p=$5;gsub(/%/,"",p)}printf "%s:%.6f:%.6f:%s:%s,",m,u,t,p,key}}' | sed 's/,$//')`,
+        `disks=$({ printf "%s\n" "$mounts"; printf "__NETCATTY_DF__\n"; df -kP 2>/dev/null; } | awk '$0=="__NETCATTY_DF__"{in_df=1;next} !in_df{if(index($1,"/dev/disk")==1&&(index($0,"(apfs,")||index($0,"(apfs)"))){key=$1;sub(/s[0-9].*$/,"",key);capacity[$1]="apfs:" key}next} $1=="Filesystem"{next} index($1,"/dev/")==1{m=$6;if(m=="/"||index(m,"/Volumes/")==1){t=$2/1048576;a=$4/1048576;key=(($1 in capacity)?capacity[$1]:$1);if(key~/^apfs:/){u=($2-$4)/1048576;p=(t>0?int(u*100/t+0.5):0)}else{u=$3/1048576;p=$5;gsub(/%/,"",p)}printf "%s:%.6f:%.6f:%s:%.6f:%s,",m,u,t,p,a,key}}' | sed 's/,$//')`,
         // Network: Link# lines only, exclude loopback, detect column shift (no MAC addr → cols shift left)
         `net=$(netstat -ibn 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++){if($i=="Ibytes")ib=i;if($i=="Obytes")ob=i}next} ib&&ob&&$1~/^[[:alpha:]]/&&$1!~/^lo/&&$0~/<Link#/{name=$1;gsub(/[*]/,"",name);rx=$(ib)+0;tx=$(ob)+0;if(rx>0||tx>0){seen[name]=rx ":" tx}} END{for(name in seen)printf "%s:%s,",name,seen[name]}' | sed 's/,$//')`,
         `hostname_value=$(hostname 2>/dev/null || uname -n 2>/dev/null || echo "")`,
@@ -1228,7 +1248,7 @@ function createSessionOpsApi(ctx) {
         `bootsec=$(sysctl -n kern.boottime 2>/dev/null | awk -F'[ ,]+' '{for(i=1;i<=NF;i++){if($i=="sec"){print $(i+2);exit}}}')`,
         `nowsec=$(date +%s 2>/dev/null || echo "0")`,
         `uptime=$(awk -v n="$nowsec" -v b="$bootsec" 'BEGIN{if(n>0&&b>0)printf "%.0f",n-b}')`,
-        `loadavg=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1" "$2" "$3"}')`,
+        `loadavg=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1, $2, $3}')`,
         `echo "CPU:$cpupct|CORES:$cores|MEMINFO:$memtotal $memfree 0 $memcached $swaptotal $swapfree|PROCS:$procs|DISKS:$disks|NET:$net|HOST:$hostname_value|OS:$osname|KERNEL:$kernel|UPTIME:$uptime|LOAD:$loadavg"`,
       ].filter(command => !session._monitorStats || !command.startsWith('procs=')).join('; ');
 
@@ -1258,12 +1278,14 @@ function createSessionOpsApi(ctx) {
             filesystem_type = $2;
             total_kb = $3;
             used_kb = $4;
+            avail_kb = $5;
             percent = $6;
             mount_point = $7;
           } else {
             filesystem_type = "";
             total_kb = $2;
             used_kb = $3;
+            avail_kb = $4;
             percent = $5;
             mount_point = $6;
           }
@@ -1289,12 +1311,13 @@ function createSessionOpsApi(ctx) {
           if (mount_point != "/" && pseudo_type ~ /^(tmpfs|shm|devtmpfs|udev|none|proc|sysfs|cgroup|cgroup2|devpts|mqueue|hugetlbfs|debugfs|tracefs|securityfs|pstore|bpf|fusectl|configfs|ramfs|rpc_pipefs|binfmt_misc|efivarfs)$/) next;
           total = total_kb / 1048576;
           used = used_kb / 1048576;
+          avail = avail_kb / 1048576;
           if (total <= 0) next;
           gsub(/%/, "", percent);
           if (percent !~ /^[0-9]+$/) percent = int(used * 100 / total + 0.5);
           metadata = source;
           if (filesystem_type != "" && filesystem_type != "-") metadata = "fs=" filesystem_type ":" source;
-          printf "%s:%.6f:%.6f:%s:%s,", mount_point, used, total, percent, metadata;
+          printf "%s:%.6f:%.6f:%s:%.6f:%s,", mount_point, used, total, percent, avail, metadata;
         }
       '`;
       const linuxDiskTable = `{ LC_ALL=C mount 2>/dev/null; printf "%s\\n" "__NETCATTY_DF__"; LC_ALL=C df -kPT 2>/dev/null || LC_ALL=C df -kP 2>/dev/null; }`;
@@ -1584,7 +1607,14 @@ function createSessionOpsApi(ctx) {
                         percent = Math.round((used / total) * 100);
                       }
                       if (!Number.isNaN(used) && !Number.isNaN(total) && !Number.isNaN(percent) && total > 0) {
-                        const diskMetadata = diskParts.slice(4).join(':').trim();
+                        const hasAvailable =
+                          diskParts.length >= 6 && /^-?[0-9]+(\.[0-9]+)?$/.test(diskParts[4]);
+                        const parsedAvailable = hasAvailable ? parseFloat(diskParts[4]) : Number.NaN;
+                        const available =
+                          Number.isFinite(parsedAvailable) && parsedAvailable >= 0
+                            ? parsedAvailable
+                            : undefined;
+                        const diskMetadata = diskParts.slice(hasAvailable ? 5 : 4).join(':').trim();
                         let capacityKey = diskMetadata;
                         let filesystemType;
                         if (diskMetadata.startsWith('fs=')) {
@@ -1598,6 +1628,7 @@ function createSessionOpsApi(ctx) {
                           mountPoint,
                           used,
                           total,
+                          ...(available !== undefined ? { available } : {}),
                           percent,
                           ...(capacityKey ? { capacityKey } : {}),
                           ...(filesystemType ? { filesystemType } : {}),

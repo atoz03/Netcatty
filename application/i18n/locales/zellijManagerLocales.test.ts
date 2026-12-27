@@ -6,6 +6,7 @@ import ru from "./ru.ts";
 import es from "./es.ts";
 import zhCN from "./zh-CN.ts";
 import zhTW from "./zh-TW.ts";
+import ar from "./ar.ts";
 
 /**
  * The zellij panel was shipped translated only in en/ru/zh-CN while every other
@@ -51,7 +52,7 @@ const zellijKeys = [
   "systemManager.zellij.loadingDetails",
 ] as const;
 
-const locales = { en, ru, es, zhCN, zhTW };
+const locales = { en, ru, es, zhCN, zhTW, ar };
 
 test("zellij manager copy exists in every bundled locale", () => {
   for (const [locale, messages] of Object.entries(locales)) {

@@ -1,7 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { applyHostAuthMethodSelection, hasBridgeSshCredentials, hasRequiredHostAuthCredential, resolveBridgeKeyAuth, resolveBridgeSshAgentAuth, resolveHostAuth, resolveHostAuthMethodForPersistence, resolveHostAuthMethodSelection, resolveHostAutofillPassword, resolveSshAgentToggleUpdate } from "./sshAuth.ts";
+import {
+  applyHostAuthMethodSelection,
+  applySshAgentAuth,
+  hasBridgeSshCredentials,
+  hasRequiredHostAuthCredential,
+  resolveBridgeKeyAuth,
+  resolveBridgeSshAgentAuth,
+  resolveHostAuth,
+  resolveHostAuthMethodForPersistence,
+  resolveHostAuthMethodSelection,
+  resolveHostAutofillPassword,
+  resolveSshAgentIdentitiesOnlyToggleUpdate,
+  resolveSshAgentSocketInputUpdate,
+  resolveSshAgentToggleUpdate,
+  shouldPromptForSshAuthBeforeConnect,
+} from "./sshAuth.ts";
 import { applyGroupDefaults, sanitizeGroupConfig } from "./groupConfig.ts";
 import { sanitizeHost } from "./host.ts";
 import type { Host, Identity, SSHKey } from "./models.ts";
@@ -418,6 +433,29 @@ test("resolveHostAuth respects password auth over stale key selections", () => {
   assert.equal(resolved.keyId, undefined);
 });
 
+test("resolveHostAuth preserves SSH key auth for an identity with both password and key", () => {
+  const identity: Identity = {
+    id: "identity-key-password",
+    label: "SSH and desktop",
+    username: "alice",
+    authMethod: "key",
+    keyId: referenceKey.id,
+    password: "desktop-password",
+    created: 1,
+  };
+  const resolved = resolveHostAuth({
+    host: { ...autofillBaseHost, protocol: "ssh", identityId: identity.id, authMethod: "password" },
+    keys: [referenceKey],
+    identities: [identity],
+  });
+
+  assert.equal(resolved.authMethod, "key");
+  assert.equal(resolved.keyId, referenceKey.id);
+  assert.equal(resolved.key, referenceKey);
+  assert.equal(resolved.username, identity.username);
+  assert.equal(resolved.password, identity.password);
+});
+
 test("resolveHostAuth infers key auth from imported IdentityFile paths", () => {
   const resolved = resolveHostAuth({
     host: {
@@ -832,6 +870,17 @@ const autofillBaseHost = {
   username: "alice",
 } as Host;
 
+test("switching to the agent keeps strict filtering only with a remaining selector", () => {
+  const host = { ...autofillBaseHost, identityFileId: "vault-key", identitiesOnly: true };
+  for (const identityFilePaths of [undefined, [], [" "], ["/keys/id_ed25519"]]) {
+    const selected = applySshAgentAuth({ ...host, identityFilePaths });
+    const bridge = resolveBridgeSshAgentAuth(selected, undefined, selected.authMethod);
+    assert.equal(selected.identityFileId, undefined);
+    assert.equal(bridge.useSshAgent, true);
+    assert.equal(bridge.identitiesOnly, identityFilePaths?.[0]?.trim() ? true : undefined);
+  }
+});
+
 test("resolveHostAutofillPassword uses the host's own saved password", () => {
   assert.equal(
     resolveHostAutofillPassword({ host: { ...autofillBaseHost, password: "direct-secret" }, keys: [] }),
@@ -878,5 +927,122 @@ test("resolveHostAutofillPassword ignores undecryptable password placeholders", 
   assert.equal(
     resolveHostAutofillPassword({ host: { ...autofillBaseHost, password: "enc:v1:djEwdGVzdAAAAAAAAAAAAAAAAA==" }, keys: [] }),
     undefined,
+  );
+});
+
+test("shouldPromptForSshAuthBeforeConnect allows configured agent and identity-file hosts without blocking", () => {
+  const bareHost: Host = {
+    ...autofillBaseHost,
+    username: "",
+    authMethod: "auto",
+  };
+  assert.equal(shouldPromptForSshAuthBeforeConnect({ host: bareHost, keys: [] }), true);
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({ host: { ...bareHost, useSshAgent: true }, keys: [] }),
+    false,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: { ...bareHost, identityFilePaths: ["~/.ssh/id_ed25519"] },
+      keys: [],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: { ...bareHost, identityAgent: "\\\\.\\pipe\\openssh-ssh-agent" },
+      keys: [],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: { ...bareHost, identityAgent: "none" },
+      keys: [],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: { ...bareHost, authMethod: "password", useSshAgent: true },
+      keys: [],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: { ...bareHost, username: "alice" },
+      keys: [],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPromptForSshAuthBeforeConnect({
+      host: bareHost,
+      keys: [],
+      hasPendingAuth: true,
+    }),
+    false,
+  );
+});
+
+test("resolveBridgeSshAgentAuth propagates explicit identityAgent in automatic mode and respects none", () => {
+  assert.deepEqual(
+    resolveBridgeSshAgentAuth(
+      { ...autofillBaseHost, authMethod: "auto", identityAgent: "\\\\.\\pipe\\custom-agent" },
+      undefined,
+      "auto",
+    ),
+    { identityAgent: "\\\\.\\pipe\\custom-agent" },
+  );
+  assert.deepEqual(
+    resolveBridgeSshAgentAuth(
+      { ...autofillBaseHost, authMethod: "auto", identityAgent: "none" },
+      undefined,
+      "auto",
+    ),
+    { useSshAgent: false },
+  );
+});
+
+test("resolveSshAgentSocketInputUpdate clears stuck useSshAgent when emptying socket in auto mode", () => {
+  assert.deepEqual(
+    resolveSshAgentSocketInputUpdate(
+      { useSshAgent: undefined, identityAgent: undefined },
+      "auto",
+      "\\\\.\\pipe\\openssh-ssh-agent",
+    ),
+    { useSshAgent: true, identityAgent: "\\\\.\\pipe\\openssh-ssh-agent" },
+  );
+  assert.deepEqual(
+    resolveSshAgentSocketInputUpdate(
+      { useSshAgent: true, identityAgent: "\\\\.\\pipe\\openssh-ssh-agent" },
+      "auto",
+      "",
+    ),
+    { useSshAgent: undefined, identityAgent: undefined },
+  );
+  assert.deepEqual(
+    resolveSshAgentSocketInputUpdate(
+      { useSshAgent: true, identityAgent: "\\\\.\\pipe\\openssh-ssh-agent", identitiesOnly: true },
+      "auto",
+      "",
+    ),
+    { useSshAgent: true, identityAgent: undefined },
+  );
+  assert.deepEqual(
+    resolveSshAgentSocketInputUpdate(
+      { useSshAgent: true, identityAgent: "\\\\.\\pipe\\openssh-ssh-agent" },
+      "key",
+      "",
+    ),
+    { useSshAgent: true, identityAgent: undefined },
+  );
+  assert.deepEqual(
+    resolveSshAgentIdentitiesOnlyToggleUpdate(
+      { useSshAgent: true, identitiesOnly: true },
+      "auto",
+    ),
+    { useSshAgent: undefined, identitiesOnly: false },
   );
 });

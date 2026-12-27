@@ -123,6 +123,7 @@ export async function uploadLocalFoldersProgressively(
     throw new Error("No SFTP session for progressive folder upload");
   }
 
+  controller?.setBridge(bridge);
   const isStopped = () => !!(controller?.isCancelled() || abortSignal?.aborted);
 
   /** Block while the folder soft-pause latch is held; re-check cancel after wake. */
@@ -141,12 +142,14 @@ export async function uploadLocalFoldersProgressively(
   const results: UploadResult[] = [];
   const createdDirs = new Set<string>();
   const failedDirs = new Map<string, string>();
+  const folderSignals = new Map<string, AbortSignal>();
   const parentIds = new Map<string, string>();
   const parentStats = new Map<string, {
     discovered: number;
     completed: number;
     failed: number;
     dirFailures: number;
+    hadCancellation?: boolean;
   }>();
   /** Source root name -> destination root segment after conflict resolution. */
   const destRootNameBySource = new Map<string, string>();
@@ -281,6 +284,7 @@ export async function uploadLocalFoldersProgressively(
   for (const root of activeRoots) {
     const id = parentTaskIds?.get(root.name) ?? crypto.randomUUID();
     parentIds.set(root.name, id);
+    if (controller && activeRoots.length > 1) folderSignals.set(root.name, controller.registerFolder(id));
     parentStats.set(id, { discovered: 0, completed: 0, failed: 0, dirFailures: 0 });
     const destName = destRootNameBySource.get(root.name) ?? root.name;
     // Skip create if caller already opened a scanning row with this id.
@@ -389,6 +393,7 @@ export async function uploadLocalFoldersProgressively(
   };
 
   const publishParentProgress = (parentId: string, phase?: "scanning" | "transferring") => {
+    if (controller?.isCancelled(parentId)) return;
     const stats = parentStats.get(parentId);
     if (!stats) return;
     const total = Math.max(stats.discovered, stats.completed);
@@ -409,7 +414,7 @@ export async function uploadLocalFoldersProgressively(
         return;
       }
       const parentId = parentIds.get(rootName);
-      if (!parentId) return;
+      if (!parentId || controller?.isCancelled(parentId)) return;
       const stats = parentStats.get(parentId);
       if (!stats) return;
 
@@ -430,6 +435,7 @@ export async function uploadLocalFoldersProgressively(
           fileQueue.length = 0;
           return;
         }
+        if (controller?.isCancelled(parentId)) return;
         const drop = entryToDrop(row);
         const remappedRelative = remapRelativePath(rootName, drop.relativePath);
         const remappedDrop = remappedRelative === drop.relativePath
@@ -469,14 +475,19 @@ export async function uploadLocalFoldersProgressively(
     try {
       for (const root of activeRoots) {
         if (isStopped()) break;
+        const folderSignal = folderSignals.get(root.name);
+        if (folderSignal?.aborted) continue;
+        const signal = abortSignal && folderSignal ? AbortSignal.any([abortSignal, folderSignal]) : folderSignal ?? abortSignal;
         await listLocalTree(root.localPath, {
-          abortSignal,
+          abortSignal: signal,
           onProgress: () => {
             // Counts are derived from entry batches so UI stays consistent.
           },
           onEntries: (batch) => {
             void enqueueBatch(root.name, batch);
           },
+        }).catch(error => {
+          if (!folderSignal?.aborted) throw error;
         });
       }
     } catch (error) {
@@ -501,7 +512,7 @@ export async function uploadLocalFoldersProgressively(
     // Soft-pause and cancel both block before a child row is created. Creating
     // the UI task first made Pause look broken: new "pending" children kept
     // flooding the panel even though streams were soft-drained.
-    if (!(await awaitUnpaused(parentId))) return;
+    if (!(await awaitUnpaused(parentId)) || controller?.isCancelled(parentId)) return;
 
     const entryTargetPath = joinPath(targetPath, entry.relativePath);
     const childId = crypto.randomUUID();
@@ -522,24 +533,33 @@ export async function uploadLocalFoldersProgressively(
       sourcePath: entry.localPath,
     });
 
-    if (isStopped()) {
+    if (isStopped() || controller?.isCancelled(parentId)) {
       callbacks?.onTaskCancelled?.(childId);
       return;
     }
     // Pause may have been hit between create and stream open — wait again so we
     // never start a new write under a paused parent.
-    if (!(await awaitUnpaused(parentId))) {
+    if (!(await awaitUnpaused(parentId)) || controller?.isCancelled(parentId)) {
       callbacks?.onTaskCancelled?.(childId);
       return;
     }
 
+    const cancelChild = () => {
+      callbacks?.onTaskCancelled?.(childId);
+      if (isStopped()) return;
+      results.push({ fileName: entry.relativePath, success: false, cancelled: true });
+      stats.hadCancellation = true;
+      stats.discovered--;
+      publishParentProgress(parentId, "transferring");
+    };
     try {
       await ensureParentsForFile(entry.relativePath);
+      if (controller?.isCancelled(childId) || controller?.isCancelled(parentId)) return cancelChild();
       const localFilePath = entry.localPath;
       if (!localFilePath || !bridge.startStreamTransfer) {
         throw new Error("A local file path is required for streaming SFTP upload");
       }
-      controller?.addActiveTransfer(childId);
+      controller?.addActiveTransfer(childId, parentId);
       let streamResult: { error?: string; cancelled?: boolean; warning?: string } | undefined;
       try {
         streamResult = await bridge.startStreamTransfer({
@@ -559,8 +579,7 @@ export async function uploadLocalFoldersProgressively(
       }
 
       if (streamResult?.cancelled || streamResult?.error?.includes("cancelled")) {
-        callbacks?.onTaskCancelled?.(childId);
-        return;
+        return cancelChild();
       }
       if (streamResult?.error) {
         throw new Error(streamResult.error);
@@ -572,10 +591,7 @@ export async function uploadLocalFoldersProgressively(
       callbacks?.onTaskCompleted?.(childId, fileTotalBytes);
       publishParentProgress(parentId, "transferring");
     } catch (error) {
-      if (controller?.isCancelled()) {
-        callbacks?.onTaskCancelled?.(childId);
-        return;
-      }
+      if (controller?.isCancelled(childId) || controller?.isCancelled(parentId)) return cancelChild();
       const message = formatUploadError(error);
       results.push({ fileName: entry.relativePath, success: false, error: message });
       stats.failed += 1;
@@ -664,7 +680,9 @@ export async function uploadLocalFoldersProgressively(
   }
 
   for (const [parentId, stats] of parentStats) {
-    if (stats.failed > 0 || stats.dirFailures > 0) {
+    if (controller?.isCancelled(parentId)) {
+      callbacks?.onTaskCancelled?.(parentId);
+    } else if (stats.failed > 0 || stats.dirFailures > 0) {
       const parts: string[] = [];
       if (stats.failed > 0) {
         parts.push(
@@ -681,6 +699,8 @@ export async function uploadLocalFoldersProgressively(
         );
       }
       callbacks?.onTaskFailed?.(parentId, parts.join("; "));
+    } else if (stats.hadCancellation && stats.discovered === 0) {
+      callbacks?.onTaskCancelled?.(parentId);
     } else {
       callbacks?.onTaskCompleted?.(parentId, stats.discovered);
     }

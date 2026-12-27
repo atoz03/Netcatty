@@ -77,6 +77,7 @@ export const SFTP_TOOLBAR_LAYOUT_DEFAULTS: ToolbarItemLayoutDefaults = {
  * User "hide" / permanent "collapse" are always respected (never re-shown).
  */
 export const SFTP_TOOLBAR_NARROW_INLINE_IDS = new Set<SftpToolbarItemId>([
+  "refresh",
   "bookmark",
   "goToTerminalCwd",
   "locatePathInTerminal",
@@ -1269,6 +1270,7 @@ export const SftpPaneToolbar: React.FC<SftpPaneToolbarProps> = React.memo(({
     <div className="relative w-full min-w-0" data-section="terminal-sftp-path">
       <Input
         ref={pathInputRef}
+        dir="ltr"
         value={editingPathValue}
         onChange={(e) => {
           setEditingPathValue(e.target.value);

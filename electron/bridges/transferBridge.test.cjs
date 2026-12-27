@@ -1715,6 +1715,7 @@ test(`a newer pause supersedes resume while concurrent writes are draining: sett
   const truncatedBeforeDrain = truncateCalls.length > 0;
   const resumedBeforeDrain = resumeSettled;
 
+  const repauseStarted = Date.now();
   const newerPause = await transferBridge.pauseTransfer(null, { transferId: "upload-resume-repause" });
   assert.equal(newerPause.success, true);
   if (settleWrites) {
@@ -1722,12 +1723,14 @@ test(`a newer pause supersedes resume while concurrent writes are draining: sett
     for (const { complete } of pendingWrites.splice(0)) complete();
   }
   const resumeResult = await resuming;
+  const repauseElapsed = Date.now() - repauseStarted;
   holdWrites = false;
   for (const { complete } of pendingWrites.splice(0)) complete();
   await transferBridge.cancelTransfer(null, { transferId: "upload-resume-repause" });
   await running;
   assert.equal(resumeResult.success, false, "old resume must not restart writes after a newer pause");
-  if (settleWrites) assert.match(resumeResult.reason, /superseded.*pause/i);
+  assert.match(resumeResult.reason, /superseded.*pause/i);
+  assert.ok(repauseElapsed < 1500, `superseded Resume waited ${repauseElapsed}ms for writes`);
   assert.equal(resumeResult.superseded, true, "direct callers need a structured superseded result too");
   assert.equal(resumeResult.supersededBy, "pause");
   assert.equal(truncatedBeforeDrain, false);
@@ -5169,6 +5172,51 @@ test("SFTP uploads fail when remote size does not match local size", async (t) =
   assert.match(result.error || "", /Upload size mismatch/);
   assert.match(String(deletedRemotePath), /\.netcatty-upload-.*archive\.zip\.part$/);
   assert.ok(sender.sent.some((entry) => entry.channel === "netcatty:transfer:error"));
+});
+
+test("shared uploads bound channel listeners and release them after concurrent OPEN", async (t) => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "netcatty-shared-listeners-"));
+  const original = transferBridge.getGlobalTransferConcurrency();
+  t.after(async () => {
+    transferBridge.setGlobalTransferConcurrency(original);
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  });
+  const sourcePath = path.join(dir, "source");
+  await fs.promises.writeFile(sourcePath, "data");
+  const count = 6;
+  const pending = [];
+  const channel = createFastSftp({
+    open(_path, _flags, callback) {
+      pending.push(callback);
+      if (pending.length === count) {
+        for (const cb of pending) cb(null, Buffer.from("handle"));
+      }
+    },
+    write(_handle, _buffer, _offset, _length, _position, callback) { setImmediate(callback); },
+    close(_handle, callback) { callback(null); },
+  });
+  const peak = { error: 0, end: 0, close: 0 };
+  channel.on("newListener", name => {
+    if (Object.hasOwn(peak, name)) peak[name] = Math.max(peak[name], channel.listenerCount(name) + 1);
+  });
+  const client = {
+    __netcattySudoMode: true, sftp: channel,
+    async stat() { return { size: 4 }; },
+    async rename() {}, async delete() {},
+  };
+  transferBridge.init({ sftpClients: new Map([["target", client]]) });
+  transferBridge.setGlobalTransferConcurrency(count);
+  const results = await Promise.all(Array.from({ length: count }, (_, i) =>
+    transferBridge.startTransfer({ sender: createSender() }, {
+      transferId: "shared-watch-" + i, sourcePath, targetPath: "/tmp/target-" + i,
+      sourceType: "local", targetType: "sftp", targetSftpId: "target",
+      totalBytes: 4, resumable: false,
+    })));
+  for (const result of results) assert.equal(result.totalBytes, 4, result.error);
+  for (const name of Object.keys(peak)) {
+    assert.ok(peak[name] <= 2, name + " listener peak: " + peak[name]);
+    assert.equal(channel.listenerCount(name), 0);
+  }
 });
 
 test("uploads prefer concurrent shared channel over serial WriteStream", async (t) => {
@@ -13892,6 +13940,23 @@ test("preserveTransferredDestinationMtime times out hanging remote setStat", asy
 
   assert.equal(setStatStarted, true);
   assert.ok(elapsed < 1500, `expected bounded mtime stamp, elapsed=${elapsed}`);
+});
+
+test("local copy cancelled at initial progress never opens the destination stream", async (t) => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "netcatty-local-cancel-"));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const sourcePath = path.join(dir, "source.bin");
+  await fs.promises.writeFile(sourcePath, "abc");
+  const writes = t.mock.method(fs, "createWriteStream");
+  const event = { sender: createSender() };
+  const transferId = "local-cancel-before-stream";
+  transferBridge.init({ sftpClients: new Map() });
+  const result = await transferBridge.startTransfer(event, {
+    transferId, sourcePath, targetPath: path.join(dir, "target.bin"),
+    sourceType: "local", targetType: "local", totalBytes: 3, resumable: true,
+  }, () => transferBridge.cancelTransfer(event, { transferId }));
+  assert.equal(result.cancelled, true);
+  assert.equal(writes.mock.callCount(), 0);
 });
 
 test("local-to-local transfer preserves source mtime on the destination", async (t) => {

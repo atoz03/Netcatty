@@ -1,4 +1,6 @@
-import type { ToolApprovalConfiguration } from 'ai';
+import type { GenericToolApprovalFunction } from 'ai';
+import type { CattyToolsBundle } from './capabilityTools';
+import type { CattyRuntimeContext } from './cattyRuntimeContext';
 import { findHighRiskRemoteDesktopActionsFromInput } from '../../../domain/remoteDesktopActionCodec';
 import type { AIPermissionMode } from '../types';
 import type { PluginDynamicToolPolicy } from '../pluginAiSidebarTypes';
@@ -18,22 +20,6 @@ type CattyToolPolicySpec = {
     bypassesObserverBlock?: boolean;
   };
 };
-
-/**
- * The callable half of the SDK's approval union.
- *
- * `ToolApprovalConfiguration` is `generic function | per-tool record`. This
- * factory always returns the function, so callers (and tests) should not have
- * to re-narrow it before invoking.
- */
-export type CattyToolApproval = Extract<
-  ToolApprovalConfiguration<
-    Record<string, never>,
-    import('./cattyRuntimeContext').CattyRuntimeContext
-  >,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (...args: any[]) => any
->;
 
 const policyByToolName = new Map<string, CattyToolPolicySpec>(
   (cattyToolSpecs as CattyToolPolicySpec[]).map((spec) => [spec.toolName, spec]),
@@ -58,7 +44,7 @@ export function buildCattyToolApproval(input: {
   chatSessionId?: string;
   dynamicToolPolicies?: ReadonlyMap<string, PluginDynamicToolPolicy>;
   requestApproval?: typeof defaultRequestApproval;
-}): CattyToolApproval {
+}): GenericToolApprovalFunction<CattyToolsBundle['tools'], CattyToolsBundle['toolsContext'], CattyRuntimeContext> {
   const {
     permissionMode,
     chatSessionId,

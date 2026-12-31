@@ -1,7 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { readFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const deepLink = require("./deepLink.cjs");
@@ -14,6 +15,7 @@ const {
   hasOpenTerminalLaunchArgs,
   resolveOpenTerminalRequestsFromArgs,
 } = require("./openTerminalPath.cjs");
+const { acquireSingleInstanceLock } = require("./main/singleInstanceLock.cjs");
 
 test("second instance forwards its raw argv through the single-instance lock", () => {
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
@@ -158,39 +160,75 @@ test("second-instance rejects an unsafe shell and still focuses the window", () 
 });
 
 for (const secureCrt of [false, true]) {
-for (const gotLock of [true, false]) {
-  test(`launch password snapshot is released after handoff (primary=${gotLock}, secureCrt=${secureCrt})`, () => {
+for (const { launch, platform, lockResults, events } of [
+  { launch: "primary", platform: "darwin", lockResults: [true], events: [] },
+  // Windows never retries, so this is the plain handoff to a running instance.
+  { launch: "handed off", platform: "win32", lockResults: [false], events: ["quit"] },
+  { launch: "recovered", platform: "darwin", lockResults: [false, true], events: ["log"] },
+  { launch: "failed", platform: "darwin", lockResults: [false, false], events: ["log", "error box", "quit"] },
+]) {
+  test(`launch password snapshot is released after handoff (${launch}, secureCrt=${secureCrt})`, (t) => {
     const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
     const snapshotStart = source.indexOf("const rawLaunchArgvForHandoff");
     const snapshotEnd = source.indexOf("const pendingOpenTerminalPaths", snapshotStart);
-    const lockStart = source.indexOf("const gotLock = app.requestSingleInstanceLock");
-    const lockEnd = source.indexOf("if (!gotLock)", lockStart);
+    const lockStart = source.indexOf("const { gotLock, failure: lockFailure } = acquireSingleInstanceLock(");
+    const lockEnd = source.indexOf("} else {", lockStart);
     assert.ok(snapshotStart >= 0 && snapshotEnd > snapshotStart);
     assert.ok(lockStart >= 0 && lockEnd > lockStart);
     const argv = secureCrt
       ? ["netcatty", "/SSH2", "localhost", "/L", "-pw", "/PASSWORD", "test password:@"]
       : ["netcatty", "-ssh", "alice@localhost", "-pw", "test password:@"];
-    let handedOff;
+    const profile = mkdtempSync(path.join(os.tmpdir(), "netcatty-lock-handoff-"));
+    t.after(() => rmSync(profile, { recursive: true, force: true }));
+    const handedOff = [];
+    const seenEvents = [];
+    const written = [];
+    let remainingArgsBehindErrorBox = 0;
     const context = vm.createContext({
       process: { argv },
       redactPuttyCommandLinePasswords,
       redactSecureCrtCommandLinePasswords,
+      acquireSingleInstanceLock: (options) => acquireSingleInstanceLock({ ...options, platform, sleep: () => {} }),
+      crashLogBridge: {
+        captureDiagnostic(...entry) {
+          seenEvents.push("log");
+          written.push(entry);
+        },
+      },
+      electronModule: {
+        dialog: {
+          showErrorBox(...texts) {
+            seenEvents.push("error box");
+            written.push(texts);
+            remainingArgsBehindErrorBox = context.remainingArgs();
+          },
+        },
+      },
       app: {
+        getPath: () => profile,
+        quit: () => seenEvents.push("quit"),
         requestSingleInstanceLock(data) {
           // Electron serializes additionalData synchronously in this call.
-          handedOff = JSON.parse(JSON.stringify(data));
-          return gotLock;
+          handedOff.push(JSON.parse(JSON.stringify(data)));
+          return lockResults[handedOff.length - 1];
         },
       },
     });
     vm.runInContext([
       source.slice(snapshotStart, snapshotEnd),
+      "globalThis.remainingArgs = () => rawLaunchArgvForHandoff.length;",
       source.slice(lockStart, lockEnd),
-      "globalThis.remainingArgs = rawLaunchArgvForHandoff.length;",
+      "}",
     ].join("\n"), context);
-    assert.equal(handedOff.rawLaunchArgv.at(-1), "test password:@", "forward the real password");
+    assert.equal(handedOff.length, lockResults.length);
+    for (const { rawLaunchArgv } of handedOff) {
+      assert.equal(rawLaunchArgv.at(-1), "test password:@", "forward the real password, also on a retry");
+    }
     assert.notEqual(argv.at(-1), "test password:@", "scrub process.argv");
-    assert.equal(context.remainingArgs, 0, "do not retain a plaintext handoff snapshot");
+    assert.equal(context.remainingArgs(), 0, "do not retain a plaintext handoff snapshot");
+    assert.equal(remainingArgsBehindErrorBox, 0, "release the snapshot before the error box blocks");
+    assert.deepEqual(seenEvents, events);
+    assert.doesNotMatch(JSON.stringify(written), /test password/, "never log or show the password");
   });
 }
 }

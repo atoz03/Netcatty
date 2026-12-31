@@ -251,6 +251,7 @@ const {
   hasNoUsableAppContentWindows,
   shouldCommitQuitWithoutDirtyCheck,
 } = require("./main/appLockLifecycle.cjs");
+const { acquireSingleInstanceLock } = require("./main/singleInstanceLock.cjs");
 const ptyProcessTree = require("./bridges/ptyProcessTree.cjs");
 const { queryDirtyEditors } = require("./bridges/dirtyEditorGuard.cjs");
 const { finalizeSessionLogs } = require("./bridges/sessionLogShutdown.cjs");
@@ -1296,11 +1297,24 @@ function showStartupError(err) {
 // args), which separates PuTTY-style flags from their values and breaks the
 // CLI connection parser. The second process's own process.argv preserves the
 // original order.
-const gotLock = app.requestSingleInstanceLock({ rawLaunchArgv: rawLaunchArgvForHandoff.slice(1) });
+const { gotLock, failure: lockFailure } = acquireSingleInstanceLock({
+  app,
+  requestLock: () => app.requestSingleInstanceLock({ rawLaunchArgv: rawLaunchArgvForHandoff.slice(1) }),
+  captureDiagnostic: crashLogBridge.captureDiagnostic,
+});
 // Electron has synchronously copied the handoff data. Release our pristine
 // snapshot so a primary instance does not retain the launch password forever.
+// Keep this ahead of the error box, which blocks until the user closes it.
 rawLaunchArgvForHandoff.length = 0;
 if (!gotLock) {
+  // Only set when no running instance was found, so nothing else would tell the user.
+  if (lockFailure) {
+    try {
+      electronModule.dialog?.showErrorBox?.(lockFailure.title, lockFailure.message);
+    } catch {
+      // ignore
+    }
+  }
   app.quit();
 } else {
   app.on("open-url", (event, rawUrl) => {
